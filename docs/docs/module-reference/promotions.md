@@ -36,6 +36,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `orders` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `organizations` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
+| `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `delivery_methods` | no | degrades-without `deliveryMethodReadPort` — The Rule Builder offers no delivery method to choose from. |
 | `payment_methods` | no | degrades-without `paymentMethodReadPort` — The Rule Builder offers no payment method to choose from. |
 
@@ -45,7 +46,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | --- | --- | --- |
 | `promotions:delete` | Delete promotions and rules | — |
 | `promotions:read` | View promotions | — |
-| `promotions:write` | Create + edit promotions and rules | — |
+| `promotions:write` | Create + edit promotions and rules | `catalog:read` |
 
 ## Command palette
 

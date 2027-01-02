@@ -49,11 +49,11 @@ describe('related_payers — promotions on the payer\'s terms (FR-112)', () => {
     await em.flush();
     const promotions = promotionServiceFor(h);
     thresholdPromotion = (
-      await promotions.upsert({ name: 'FR-112 payer gross threshold', kind: 'percentage_off', value: 1, organizationId: payer, minCartSubtotal: 22 } as never)
+      await promotions.create({ name: 'FR-112 payer gross threshold', kind: 'percentage_off', value: 1, organizationId: payer, minCartSubtotal: 22 } as never)
     ).id;
-    payerPromotion = (await promotions.upsert({ name: 'FR-112 payer only', kind: 'percentage_off', value: 10, organizationId: payer } as never)).id;
+    payerPromotion = (await promotions.create({ name: 'FR-112 payer only', kind: 'percentage_off', value: 10, organizationId: payer } as never)).id;
     buyerPromotion = (
-      await promotions.upsert({ name: 'FR-112 buyer only', kind: 'percentage_off', value: 5, organizationId: TEST_ORGANIZATION_ID } as never)
+      await promotions.create({ name: 'FR-112 buyer only', kind: 'percentage_off', value: 5, organizationId: TEST_ORGANIZATION_ID } as never)
     ).id;
     const link = await h.app.inject({
       method: 'POST',

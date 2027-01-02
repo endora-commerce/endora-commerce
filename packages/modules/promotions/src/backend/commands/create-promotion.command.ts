@@ -21,7 +21,7 @@ export type PromotionInputValidator = (
 
 /**
  * `promotion.create` — an operator creates a promotion (issue #1844; the write
- * `PromotionService.upsert` made by hand, with a co-transactional audit row,
+ * `PromotionService` made by hand, with a co-transactional audit row,
  * until then).
  *
  * The id is chosen here so the audit entry and a hook can name the row before
@@ -30,7 +30,7 @@ export type PromotionInputValidator = (
  * (`specs/conventions/audit-state.md` §5).
  *
  * Binding the new promotion to the default sales channel is **not** part of
- * this Command: `PromotionService.upsert` does it after the commit, as it did
+ * this Command: `PromotionService.create` does it after the commit, as it did
  * before the write was a Command, so a hook sees the promotion without its
  * channel.
  *

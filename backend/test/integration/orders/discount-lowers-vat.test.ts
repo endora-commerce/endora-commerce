@@ -154,7 +154,7 @@ describe('orders — a discount lowers the VAT (#926) [integration]', () => {
   /** Runs `body` with promotions in force that no other test sees. */
   async function withPromotions(promotions: Array<{ kind: 'percentage_off' | 'amount_off'; value: number }>, body: () => Promise<void>): Promise<void> {
     const names = promotions.map((_, i) => `Discount ${stamp} ${i}`);
-    for (const [i, promotion] of promotions.entries()) await promotionServiceFor(h).upsert({ name: names[i]!, ...promotion });
+    for (const [i, promotion] of promotions.entries()) await promotionServiceFor(h).create({ name: names[i]!, ...promotion });
     try {
       await body();
     } finally {

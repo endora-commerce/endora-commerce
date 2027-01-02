@@ -550,6 +550,8 @@ export const ERROR_CODES = {
    * (`details.promotionId`; with a coupon, token `with_coupon` and `couponCode`).
    */
   PROMOTION_USAGE_LIMIT_REACHED: 'PROMOTION_USAGE_LIMIT_REACHED',
+  /** 409 — another promotion already has this code (`details.promotionCode`). */
+  PROMOTION_CODE_TAKEN: 'PROMOTION_CODE_TAKEN',
   /** 409 — another coupon already has this code (`details.couponCode`). */
   PROMOTION_COUPON_CODE_TAKEN: 'PROMOTION_COUPON_CODE_TAKEN',
   /** 400 — the length and format hold fewer unique codes than asked for (`details.requested`, `generated`). */

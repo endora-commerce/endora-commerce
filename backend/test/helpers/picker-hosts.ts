@@ -270,6 +270,12 @@ export const PICKER_HOSTS: readonly PickerHost[] = [
     pickers: ['CustomerPicker', 'ProductPicker'],
   },
   {
+    // The product of an action, on a form that only a writer can change.
+    file: 'packages/modules/promotions/src/admin/pages/PromotionEditPage.tsx',
+    codes: ['promotions:write'],
+    pickers: ['ProductPicker'],
+  },
+  {
     // Permission gate: admin/test/modules/product_reviews/ProductReviewsPage.test.tsx.
     file: 'packages/modules/product_reviews/src/admin/components/ReviewList.tsx',
     codes: ['product_reviews:read'],

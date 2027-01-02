@@ -145,7 +145,7 @@ describe('carts — automatic approval of a cart up to the organization limit', 
       )
     ).id;
     promotionId = (
-      await promotionServiceFor(h).upsert({
+      await promotionServiceFor(h).create({
         code: CODE,
         name: `Approval limit ${RUN}`,
         priority: 1_000_000,

@@ -53,7 +53,7 @@ describe('placeOrder — automatic promotion carried to order (feature 045)', ()
     await em.persist(cart!).flush();
 
     const promotionService = promotionServiceFor(h);
-    const promo = await promotionService.upsert({
+    const promo = await promotionService.create({
       name: 'Auto 10% off',
       action: { type: 'percentage_off_cart', percent: 10 },
       rule: { kind: 'all' },

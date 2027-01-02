@@ -6,17 +6,21 @@ import { Alert, AlertDescription, Badge, Button, Card, CardContent, Checkbox, De
 import {
   ImmediateBadge,
   PaginationFooter,
+  ProductPicker,
   RuleBuilder,
   StickyFormActions,
   useConfirmDialog,
   useUnsavedChangesGuard,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import type { PromotionAction, PromotionActionType, PromotionRule } from '@endora-commerce/contracts';
+import { isUuidShape, type PromotionAction, type PromotionActionType, type PromotionRule } from '@endora-commerce/contracts';
 import { promotionsClient, promotionRulesClient, type Coupon } from '../api/promotions-client.js';
 import { ACTION_TYPES, effectValue } from '../lib/effect-value.js';
+import { usePromotionTimeZone } from '../lib/use-promotion-time-zone.js';
 import { useRuleFields } from '../lib/use-rule-fields.js';
 import { CouponGeneratorForm } from '../components/CouponGeneratorForm.js';
+import { hasOlderLimits, PromotionRestrictions, type RestrictionsDraft } from '../components/PromotionRestrictions.js';
+import { endsBeforeStart, ValidityFields, type RefusedDate } from '../components/ValidityFields.js';
 import type { PromotionRuleRecord } from '@endora-commerce/contracts';
 
 /** Deep-copy a rule definition so the promotion owns an independent snapshot. */
@@ -50,13 +54,16 @@ function defaultAction(type: PromotionActionType): PromotionAction {
 }
 
 /** What the form holds — and, once read or saved, what the stored promotion holds. */
-interface PromotionDraft {
+interface PromotionDraft extends RestrictionsDraft {
   name: string;
   description: string;
   code: string;
   isActive: boolean;
   priority: number;
   stopFurther: boolean;
+  /** Instants, as stored. */
+  validFrom: string | null;
+  validUntil: string | null;
   /**
    * `null` while the stored discount is one this form cannot edit: the older `kind` and `value`,
    * or an action type another module registered. An action would replace it, so only the operator
@@ -76,6 +83,14 @@ const NEW_DRAFT: PromotionDraft = {
   isActive: true,
   priority: 0,
   stopFurther: false,
+  validFrom: null,
+  validUntil: null,
+  minCart: '',
+  organizationId: null,
+  customerGroupId: null,
+  productId: null,
+  categoryId: null,
+  criteria: [],
   action: defaultAction('percentage_off_cart'),
   rule: { kind: 'all' },
   usageGlobal: '',
@@ -116,6 +131,12 @@ export const PromotionEditPage = (): ReactNode => {
   const [rulesAttempt, setRulesAttempt] = useState(0);
   const [pendingRuleId, setPendingRuleId] = useState<string | null>(null);
   const ruleFields = useRuleFields(draft.rule);
+  const zone = usePromotionTimeZone();
+  /** The action is for one product and a save found none chosen. */
+  const [productMissing, setProductMissing] = useState(false);
+  /** Why the server refused the code: another promotion has it. */
+  const [codeTaken, setCodeTaken] = useState<string | null>(null);
+  const [refusedDate, setRefusedDate] = useState<RefusedDate | null>(null);
   /** Issue #3808 — a condition holds values that must not be saved. */
   const ruleInvalid = useRef(false);
   const { containerRef, refuse } = useFocusFirstInvalid<HTMLFormElement>();
@@ -147,6 +168,14 @@ export const PromotionEditPage = (): ReactNode => {
       isActive: p.isActive,
       priority: p.priority,
       stopFurther: p.stopFurther,
+      validFrom: p.validFrom,
+      validUntil: p.validUntil,
+      minCart: p.minCartSubtotal === null ? '' : String(p.minCartSubtotal),
+      organizationId: p.organizationId,
+      customerGroupId: p.customerGroupId,
+      productId: p.productId,
+      categoryId: p.categoryId,
+      criteria: p.criteria,
       action: p.action && ACTION_TYPES.includes(p.action.type) ? p.action : null,
       rule: p.rule ?? { kind: 'all' },
       usageGlobal: p.usageLimitGlobal != null ? String(p.usageLimitGlobal) : '',
@@ -186,13 +215,12 @@ export const PromotionEditPage = (): ReactNode => {
     }
     if (!stored.kind) return null;
     const kind = tp(`list.kind.${stored.kind}`);
-    return stored.kind === 'free_delivery' ? kind : `${kind}: ${effectValue(stored, language)}`;
+    return stored.kind === 'free_delivery' ? kind : `${kind}: ${effectValue(stored, language, tp)}`;
   })();
-  /** Limits only the older discount reads (`matchingLines`); an action knows only the rule. */
-  const oldLimits =
-    stored != null &&
-    !stored.action &&
-    (stored.productId !== null || stored.categoryId !== null || stored.criteria.length > 0);
+  /** Limits only the older discount reads (`matchingLines`); an action knows only the rule, and free delivery neither. */
+  const ignoredBy =
+    draft.action !== null || stored?.action ? 'action' : stored?.kind === 'free_delivery' ? 'freeDelivery' : null;
+  const oldLimits = stored != null && !stored.action && stored.kind !== 'free_delivery' && hasOlderLimits(draft);
   const keptDiscountText = (discount: string): string => {
     if (draft.action) {
       return [
@@ -221,6 +249,29 @@ export const PromotionEditPage = (): ReactNode => {
       refuse();
       return false;
     }
+    // Half a date reads as an empty field; saved as one, it would take the stored date away.
+    const half = [...(containerRef.current?.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]') ?? [])].find(
+      (input) => input.validity.badInput,
+    );
+    const changed = (field: keyof PromotionDraft): boolean => !isDraftEqual(draft[field], saved[field]);
+    const late = endsBeforeStart(draft.validFrom, draft.validUntil) && (changed('validFrom') || changed('validUntil'));
+    const date: RefusedDate | null = half
+      ? { field: half.name as RefusedDate['field'], problem: 'unfinished' }
+      : late
+        ? { field: 'validUntil', problem: 'endsBeforeStart' }
+        : null;
+    setRefusedDate(date);
+    if (date) {
+      setError(tp(`edit.validity.${date.problem}`));
+      refuse();
+      return false;
+    }
+    if (draft.action && 'productId' in draft.action && draft.action.productId === '') {
+      setProductMissing(true);
+      setError(tp('edit.actionProduct.missing'));
+      refuse();
+      return false;
+    }
     setError(null);
     setSaving(true);
     try {
@@ -235,6 +286,15 @@ export const PromotionEditPage = (): ReactNode => {
         // linked saved rule keeps its link, and one that could not be read never becomes "every cart".
         ...(isNew || ownRule || !isDraftEqual(draft.rule, saved.rule) ? { rule: draft.rule } : {}),
         code: draft.code.trim() === '' ? null : draft.code,
+        // Only what the operator changed: a limit whose record is gone stays as it is stored.
+        ...(changed('validFrom') ? { validFrom: draft.validFrom } : {}),
+        ...(changed('validUntil') ? { validUntil: draft.validUntil } : {}),
+        ...(changed('minCart') ? { minCartSubtotal: draft.minCart.trim() === '' ? null : Number(draft.minCart) } : {}),
+        ...(changed('organizationId') ? { organizationId: draft.organizationId } : {}),
+        ...(changed('customerGroupId') ? { customerGroupId: draft.customerGroupId } : {}),
+        ...(changed('productId') ? { productId: draft.productId } : {}),
+        ...(changed('categoryId') ? { categoryId: draft.categoryId } : {}),
+        ...(changed('criteria') ? { criteria: draft.criteria } : {}),
         usageLimitGlobal: intOrNull(draft.usageGlobal),
         usageLimitPerOrganization: intOrNull(draft.usagePerOrg),
         usageLimitPerCustomer: intOrNull(draft.usagePerCustomer),
@@ -245,11 +305,15 @@ export const PromotionEditPage = (): ReactNode => {
       return true;
     } catch (err) {
       setError(err instanceof ApiError ? err.envelope.error.message : t('promotions.error.save'));
+      if (err instanceof ApiError && err.envelope.error.code === 'PROMOTION_CODE_TAKEN') {
+        setCodeTaken(err.envelope.error.message);
+        refuse();
+      }
       return false;
     } finally {
       setSaving(false);
     }
-  }, [draft, saved, ownRule, isNew, id, t, refuse]);
+  }, [draft, saved, ownRule, isNew, id, t, tp, refuse, containerRef]);
 
   const guard = useUnsavedChangesGuard({
     dirty,
@@ -315,7 +379,7 @@ export const PromotionEditPage = (): ReactNode => {
           <AlertDescription>{tp('readOnly.promotion')}</AlertDescription>
         </Alert>
       )}
-      {/* Issue #1546 (SALES-23) — one card of four sections, all committed by the one Save
+      {/* Issue #1546 (SALES-23) — one card of sections, all committed by the one Save
           (Common Region); the Save ends the form and stays in view while it scrolls (Fitts). */}
       <form ref={containerRef} onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
         <fieldset disabled={!canWrite} className="min-w-0">
@@ -328,7 +392,21 @@ export const PromotionEditPage = (): ReactNode => {
                 </div>
                 <div className="flex flex-col gap-1">
                   <Label htmlFor="code">{t('promotions.field.code')}</Label>
-                  <Input id="code" value={draft.code} onChange={(e) => patch({ code: e.target.value })} />
+                  <Input
+                    id="code"
+                    value={draft.code}
+                    aria-invalid={codeTaken === null ? undefined : true}
+                    aria-describedby={codeTaken === null ? undefined : 'code-taken'}
+                    onChange={(e) => {
+                      setCodeTaken(null);
+                      patch({ code: e.target.value });
+                    }}
+                  />
+                  {codeTaken === null ? null : (
+                    <p id="code-taken" className="text-xs text-destructive">
+                      {codeTaken}
+                    </p>
+                  )}
                 </div>
                 <div className="flex flex-col gap-1 md:col-span-2">
                   <Label htmlFor="description">{t('promotions.field.description')}</Label>
@@ -359,6 +437,19 @@ export const PromotionEditPage = (): ReactNode => {
                 </div>
               </EditorSection>
 
+              <EditorSection title={tp('edit.validity.title')}>
+                <ValidityFields
+                  validFrom={draft.validFrom}
+                  validUntil={draft.validUntil}
+                  onChange={(change) => {
+                    setRefusedDate(null);
+                    patch(change);
+                  }}
+                  zone={zone}
+                  refused={refusedDate}
+                />
+              </EditorSection>
+
               <EditorSection title={t('promotions.edit.action')} contentClassName="flex flex-col gap-3">
                 <div className="flex flex-col gap-1">
                   <Label htmlFor="actionType">{t('promotions.edit.actionType')}</Label>
@@ -379,7 +470,15 @@ export const PromotionEditPage = (): ReactNode => {
                   </Select>
                 </div>
                 {draft.action ? (
-                  <ActionConfigEditor action={draft.action} onChange={(action) => patch({ action })} />
+                  <ActionConfigEditor
+                    action={draft.action}
+                    onChange={(action) => {
+                      setProductMissing(false);
+                      patch({ action });
+                    }}
+                    productMissing={productMissing}
+                    disabled={!canWrite}
+                  />
                 ) : null}
                 {keptDiscount !== null ? (
                   <Alert variant={draft.action ? 'warning' : 'default'}>
@@ -443,6 +542,20 @@ export const PromotionEditPage = (): ReactNode => {
                     />
                   </>
                 )}
+              </EditorSection>
+
+              <EditorSection
+                title={tp('edit.restrictions.title')}
+                description={tp('edit.restrictions.description')}
+                contentClassName="flex flex-col gap-4"
+              >
+                <PromotionRestrictions
+                  value={draft}
+                  stored={stored ?? null}
+                  onChange={patch}
+                  ignoredBy={ignoredBy}
+                  disabled={!canWrite}
+                />
               </EditorSection>
 
               <EditorSection title={t('promotions.edit.limits')} contentClassName="grid gap-4 md:grid-cols-3">
@@ -734,6 +847,9 @@ function CouponsSection({ promotionId, canWrite }: { promotionId: string; canWri
   );
 }
 
+/** Any live product may be the one an action is for. */
+const ACTION_PRODUCT_RULES = { initialStatus: 'all', blockArchived: true } as const;
+
 /** A labelled field of the action — the label is linked to its control and said in words. */
 function ActionField({
   label,
@@ -787,9 +903,13 @@ function AmountField({
 function ActionConfigEditor({
   action,
   onChange,
+  productMissing,
+  disabled,
 }: {
   action: PromotionAction;
   onChange: (a: PromotionAction) => void;
+  productMissing: boolean;
+  disabled: boolean;
 }): ReactNode {
   const t = useTranslation('core');
   const grid = 'grid gap-3 md:grid-cols-3';
@@ -866,7 +986,12 @@ function ActionConfigEditor({
     case 'buy_x_units_y_free':
       return (
         <div className={grid}>
-          <ProductIdField value={action.productId} onChange={(productId) => onChange({ ...action, productId })} />
+          <ActionProductField
+            value={action.productId}
+            onChange={(productId) => onChange({ ...action, productId })}
+            missing={productMissing}
+            disabled={disabled}
+          />
           <NumberField label={buyUnits} value={action.buyUnits} onChange={(v) => onChange({ ...action, buyUnits: v })} />
           <NumberField
             label={t('promotions.actionField.freeUnits')}
@@ -878,7 +1003,12 @@ function ActionConfigEditor({
     case 'buy_x_units_percent_off':
       return (
         <div className={grid}>
-          <ProductIdField value={action.productId} onChange={(productId) => onChange({ ...action, productId })} />
+          <ActionProductField
+            value={action.productId}
+            onChange={(productId) => onChange({ ...action, productId })}
+            missing={productMissing}
+            disabled={disabled}
+          />
           <NumberField label={buyUnits} value={action.buyUnits} onChange={(v) => onChange({ ...action, buyUnits: v })} />
           <AmountField label={percent} value={action.percent} onChange={(v) => onChange({ ...action, percent: v })} />
         </div>
@@ -886,7 +1016,12 @@ function ActionConfigEditor({
     case 'buy_x_units_amount_off':
       return (
         <div className={grid}>
-          <ProductIdField value={action.productId} onChange={(productId) => onChange({ ...action, productId })} />
+          <ActionProductField
+            value={action.productId}
+            onChange={(productId) => onChange({ ...action, productId })}
+            missing={productMissing}
+            disabled={disabled}
+          />
           <NumberField label={buyUnits} value={action.buyUnits} onChange={(v) => onChange({ ...action, buyUnits: v })} />
           <AmountField label={amount} value={action.amount} onChange={(v) => onChange({ ...action, amount: v })} />
           <CurrencyField value={action.currency} onChange={(currency) => onChange({ ...action, currency })} />
@@ -904,17 +1039,80 @@ function CurrencyField({ value, onChange }: { value: string; onChange: (v: strin
   );
 }
 
-function ProductIdField({ value, onChange }: { value: string; onChange: (v: string) => void }): ReactNode {
+/** The one product the action is for; `''` while none is chosen. */
+function ActionProductField({
+  value,
+  onChange,
+  missing,
+  disabled,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  missing: boolean;
+  disabled: boolean;
+}): ReactNode {
   const t = useTranslation('core');
+  const tp = useTranslation('promotions');
+  const noteId = useId();
+  /** The picker reads the catalogue; without that right the product is set by its id, as the API takes it. */
+  const picks = useAuth().hasPermission('catalog:read');
+  /** The name of the product held, read with the right to read promotions. */
+  const [labels, setLabels] = useState<Readonly<Record<string, string>>>({});
+  /** The picker looks up by itself a product it has no name for, so it waits for the first answer. */
+  const [asked, setAsked] = useState(!isUuidShape(value));
+  useEffect(() => {
+    if (!isUuidShape(value)) return;
+    let alive = true;
+    promotionsClient
+      .ruleTargetProducts([value])
+      .then(
+        ([product]) => {
+          if (alive) setLabels({ [value]: product ? product.name || product.sku : tp('edit.actionProduct.unavailable') });
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        if (alive) setAsked(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [value, tp]);
+  const waiting = picks && !asked;
+  const note = missing ? tp('edit.actionProduct.missing') : picks ? undefined : labels[value];
+  const described = note === undefined ? undefined : noteId;
   return (
     <ActionField label={t('promotions.actionField.productId')}>
       {(id) => (
-        <Input
-          id={id}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={t('promotions.actionField.productIdPlaceholder')}
-        />
+        <>
+          {picks && !waiting ? (
+            <ProductPicker
+              mode="select"
+              id={id}
+              value={value === '' ? null : value}
+              onChange={(next) => onChange(next ?? '')}
+              rules={ACTION_PRODUCT_RULES}
+              knownLabels={labels}
+              disabled={disabled}
+              invalid={missing}
+              ariaDescribedBy={described}
+            />
+          ) : (
+            <Input
+              id={id}
+              value={waiting ? tp('edit.restrictions.loading') : value}
+              onChange={(e) => onChange(e.target.value.trim())}
+              disabled={disabled || waiting}
+              aria-invalid={missing || undefined}
+              aria-describedby={described}
+            />
+          )}
+          {note === undefined ? null : (
+            <p id={noteId} className={missing ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+              {note}
+            </p>
+          )}
+        </>
       )}
     </ActionField>
   );

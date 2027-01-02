@@ -35,7 +35,7 @@ export interface UpsertPromotionInput {
   usageLimitPerCustomer?: number | null;
 }
 
-/** Map an upsert input into the entity-assignable data object. */
+/** Map an upsert input into the entity-assignable data object: a field left out is not in it, `null` clears. */
 export function buildPromotionData(input: UpsertPromotionInput): Record<string, unknown> {
   const { actionType, actionConfig } = splitAction(input.action);
   return {
@@ -44,8 +44,8 @@ export function buildPromotionData(input: UpsertPromotionInput): Record<string, 
     ...(input.value !== undefined ? { value: String(input.value) } : {}),
     ...(input.code !== undefined ? { code: input.code } : {}),
     ...(input.currency !== undefined ? { currency: input.currency } : {}),
-    ...(input.minCartSubtotal !== undefined && input.minCartSubtotal !== null
-      ? { minCartSubtotal: String(input.minCartSubtotal) }
+    ...(input.minCartSubtotal !== undefined
+      ? { minCartSubtotal: input.minCartSubtotal === null ? null : String(input.minCartSubtotal) }
       : {}),
     ...(input.validFrom !== undefined
       ? { validFrom: input.validFrom ? new Date(input.validFrom) : null }

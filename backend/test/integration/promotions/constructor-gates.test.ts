@@ -125,7 +125,7 @@ describe('PromotionService — the gates its optional arguments used to skip (is
   }
 
   it('refuses an org-targeted promotion to a blocked Organization', async () => {
-    const promo = await svc.upsert({
+    const promo = await svc.create({
       name: `${NAME_PREFIX}10% off for the blocked org`,
       kind: 'percentage_off',
       value: 10,
@@ -138,9 +138,9 @@ describe('PromotionService — the gates its optional arguments used to skip (is
   });
 
   it('applies a channel-scoped promotion in its own channel and nowhere else', async () => {
-    // `upsert` binds a new promotion to the system-default channel; the other
+    // `create` binds a new promotion to the system-default channel; the other
     // channel is one it was never bound to.
-    const promo = await svc.upsert({
+    const promo = await svc.create({
       name: `${NAME_PREFIX}10% off in the default channel`,
       kind: 'percentage_off',
       value: 10,
@@ -155,7 +155,7 @@ describe('PromotionService — the gates its optional arguments used to skip (is
 
   it('refuses a promotion whose currency is not a known dictionary entry', async () => {
     await expect(
-      svc.upsert({
+      svc.create({
         name: `${NAME_PREFIX}50 ZZZ off`,
         kind: 'amount_off',
         value: 50,
@@ -165,7 +165,7 @@ describe('PromotionService — the gates its optional arguments used to skip (is
   });
 
   it('records an audit row for a promotion write', async () => {
-    const promo = await svc.upsert({
+    const promo = await svc.create({
       name: `${NAME_PREFIX}audited promotion`,
       kind: 'percentage_off',
       value: 5,

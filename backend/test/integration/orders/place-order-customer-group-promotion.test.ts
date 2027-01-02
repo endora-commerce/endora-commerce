@@ -111,7 +111,7 @@ describe('placeOrder — customer-group targeted promotion (issue #177)', () => 
       }),
     ).flush();
 
-    const promotion = await promotionServiceFor(h).upsert({
+    const promotion = await promotionServiceFor(h).create({
       name: 'VIP 10% off',
       customerGroupId: vip.id,
       action: { type: 'percentage_off_cart', percent: 10 },

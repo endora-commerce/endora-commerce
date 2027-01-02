@@ -51,6 +51,26 @@ and surfaces the result in the cart and on the placed order.
   promotion still apply then, but its limits to a product, a category or other
   criteria do not: an action reads only the rule, and the older discount never
   reads the rule.
+- **Dates** — a start and an end, each with a time, in the time zone of the
+  default sales channel, also when the promotion is bound to another channel; the
+  form and the list name that zone. It applies from its exact
+  start up to and including its exact end, and stops right after it: for a whole
+  last day, enter 00:00 of the next day. An end that is not later than the start
+  is refused.
+- **Status** — the list shows where each promotion stands, and can be filtered by
+  it: *Off* when it is switched off, whatever its dates; otherwise *Scheduled*
+  before its start, *Ended* after its end, and in between *Used up* once its total
+  usage limit is reached and *Active* until then. A limit that each coupon or batch
+  has for itself does not make the promotion *Used up*.
+- **Restrictions** — beside the rule, a promotion may ask for a minimum cart value
+  (the goods with VAT, before discounts and without delivery, in the currency of
+  the cart), for one organization and for one customer group. Every promotion
+  reads these three, and the form sets and removes them. A limit to a product or a
+  category and the other criteria of an older promotion are listed by name and can
+  only be removed; the form says when the chosen action, or free delivery, ignores
+  them. New conditions of that kind belong in the rule. A record that was deleted,
+  or that the administrator has no access to, is shown as unavailable, and saving
+  keeps it. Such an organization cannot be changed or removed in the form.
 - **Linked saved rule** — a promotion created through the API may link a saved
   rule (`ruleId`). The form shows that rule, and the promotion keeps the link
   until you change the rule in the form. When the rule cannot be loaded, the
@@ -70,7 +90,11 @@ and surfaces the result in the cart and on the placed order.
   denormalized dimensions, aggregated into totals + breakdowns by customer,
   customer group, organization, and sales channel. An administrator limited to
   some organizations sees the figures of those organizations. The usage limits
-  always count the redemptions of every organization.
+  always count the redemptions of every organization. Each bar carries the name
+  of what it stands for; a customer without a name is shown by the e-mail
+  address. Customers and personal organizations are named to an administrator with
+  `customers:read`; to others their bars read *No access*. A record that is gone reads, for example,
+  *Deleted customer*. The figures stay in every case.
 
 ## Application flow
 
@@ -169,17 +193,23 @@ meant for, `null` for everybody; the caller compares them with its buyer.
 | --- | --- |
 | `GET/POST/PUT/DELETE /api/v1/admin/promotions[/:id]` | Promotion CRUD |
 | `GET /api/v1/admin/promotions?page=&pageSize=` | One page of promotions by name, with `meta: { page, pageSize, total }`; without `pageSize` the whole list (issue #1664) |
+| `GET /api/v1/admin/promotions?status=` | Only the promotions that are `scheduled`, `active`, `used_up`, `ended` or `off` now; every promotion in an answer carries its `status` |
+| `GET /api/v1/admin/promotions/time-zone` | The time zone the panel writes promotion dates in: the default sales channel's |
 | `GET /api/v1/admin/promotions/action-types` | Action catalogue for the editor |
 | `GET /api/v1/admin/promotions/rule-targets/attributes` | Promo-eligible attributes |
 | `GET /api/v1/admin/promotions/rule-targets/{categories,customer-groups,delivery-methods,organizations,payment-methods,sales-channels}` | The other pickers of the rule editor. `organizations` answers the first 200 by name; `?search=` finds others by a part of the name, and `?ids=` (at most 100, comma-separated) names the ones a rule holds. The payment or delivery method picker is empty while the module that owns it is off. |
+| `GET /api/v1/admin/promotions/rule-targets/products?ids=` | The names of up to 100 products; a deleted one is left out |
 | `POST /api/v1/admin/promotions/preview` | Apply against a `CartSnapshot` |
 | `GET/POST /api/v1/admin/promotions/:id/coupons` | Single-coupon management |
 | `POST /api/v1/admin/promotions/:id/coupons/bulk-active` | Activate or deactivate many coupons at once |
 | `POST /api/v1/admin/promotions/:id/coupon-batches` | Bulk generator |
 | `GET .../coupon-batches/:batchId/export` | CSV export of generated codes |
-| `GET /api/v1/admin/promotions/:id/stats` | Usage statistics |
+| `GET /api/v1/admin/promotions/:id/stats` | Usage statistics. With `?groupBy=`, an entry of `breakdown` has the name of its `key` in `label`, or `unnamed` (`deleted`, `no_access`); with neither, the name could not be read |
 | `GET /api/v1/admin/promotions/coupons/:couponId/stats` | Usage statistics of one coupon |
 | `GET/POST/PUT/DELETE /api/v1/admin/promotion-rules[/:id]` | Named-rule library |
+
+In `PUT /api/v1/admin/promotions/:id` a field left out keeps its stored value, and
+`null` clears it, `minCartSubtotal` included.
 
 ## Hookable actions
 
@@ -196,7 +226,7 @@ architecture page.
 | Action | Ref | Written by | Hook data |
 | --- | --- | --- | --- |
 | `promotion.create` | `PROMOTION_HOOKABLE_ACTIONS.create` | `POST /api/v1/admin/promotions` | the promotion summary |
-| `promotion.update` | `PROMOTION_HOOKABLE_ACTIONS.update` | `PUT /api/v1/admin/promotions/:id`, and `POST /api/v1/admin/promotions` with a code that already exists | the promotion summary, `changedFields`, `activationChange` |
+| `promotion.update` | `PROMOTION_HOOKABLE_ACTIONS.update` | `PUT /api/v1/admin/promotions/:id` | the promotion summary, `changedFields`, `activationChange` |
 | `coupon.create_single` | `PROMOTION_HOOKABLE_ACTIONS.createCoupon` | `POST /api/v1/admin/promotions/:id/coupons` | `promotionId`, `couponId`, `code`, `limitScope` |
 | `coupon.generate_batch` | `PROMOTION_HOOKABLE_ACTIONS.generateCouponBatch` | `POST /api/v1/admin/promotions/:id/coupon-batches` | `promotionId`, `batchId`, `generated`, `limitScope`, `codes` |
 | `promotion.delete` | `PROMOTION_HOOKABLE_ACTIONS.delete` | `DELETE /api/v1/admin/promotions/:id` | `promotionId`, `kind`, `actionType`, `couponCount` |
@@ -265,6 +295,7 @@ token in front of the message until issue #628; the status is unchanged.
 | Code | Status | When | `details` |
 | --- | --- | --- | --- |
 | `PROMOTION_USAGE_LIMIT_REACHED` | `409` | `POST /api/v1/orders` — a promotion's usage limit was reached between the cart and placement | `promotionId`; with a coupon, `code: 'with_coupon'` and `couponCode`; without one, `total` and `currency`: what the order costs without the promotion |
+| `PROMOTION_CODE_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotions[/:id]` — another promotion has this code, also one that is switched off or has ended | `promotionCode` |
 | `PROMOTION_COUPON_CODE_TAKEN` | `409` | `POST …/coupons` — another coupon has this code | `couponCode` |
 | `PROMOTION_COUPON_SPACE_EXHAUSTED` | `400` | `POST …/coupon-batches` — the length and format hold fewer unique codes than asked for | `requested`, `generated` |
 | `PROMOTION_RULE_NAME_TAKEN` | `409` | `POST`, `PUT /api/v1/admin/promotion-rules[/:id]` — another rule has this name | `name` |
@@ -284,6 +315,8 @@ table or the legacy column.
 
 - `promotions:read` — view promotions, rules, coupons, statistics.
 - `promotions:write` — create + edit promotions and rules, manage coupons.
+  Choosing the product of an action by name also takes `catalog:read`; without it
+  the form takes the product's id.
 - `promotions:delete` — delete promotions and rules.
 
 ## Performance note

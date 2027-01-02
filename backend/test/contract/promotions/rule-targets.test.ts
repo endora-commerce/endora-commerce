@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { OrganizationDetailsPort } from '@endora-commerce/contracts';
+import { promotionTimeZoneResponseSchema, type OrganizationDetailsPort } from '@endora-commerce/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   setupBackendServer,
@@ -28,6 +28,7 @@ describe('Promotion rule-target pickers (feature 045)', () => {
     'customer-groups',
     'organizations',
     'categories',
+    'products',
     'payment-methods',
     'delivery-methods',
   ];
@@ -45,13 +46,23 @@ describe('Promotion rule-target pickers (feature 045)', () => {
     }
   });
 
-  it('gates the pickers behind promotions:read', async () => {
-    const res = await h.app.inject({
-      method: 'GET',
-      url: '/api/v1/admin/promotions/rule-targets/categories',
-      cookies: restricted,
-    });
-    expect(res.statusCode).toBe(403);
+  it('gates the pickers and the time zone behind promotions:read', async () => {
+    for (const path of ['rule-targets/categories', 'rule-targets/products', 'time-zone']) {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/promotions/${path}`,
+        cookies: restricted,
+      });
+      expect(res.statusCode, path).toBe(403);
+    }
+  });
+
+  // Issue #3990 — the form writes a promotion's dates in this zone.
+  it('answers the time zone of the default sales channel', async () => {
+    const res = await h.app.inject({ method: 'GET', url: '/api/v1/admin/promotions/time-zone', cookies: adminCookie });
+    expect(res.statusCode, res.body).toBe(200);
+    const { timeZone } = promotionTimeZoneResponseSchema.parse(res.json()).data;
+    expect(() => new Intl.DateTimeFormat('en', { timeZone })).not.toThrow();
   });
 
   // `specs/177-tax-id-scope/` T024 (X7) — a personal Organization has no tax ID,

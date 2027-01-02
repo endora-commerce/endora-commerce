@@ -24,7 +24,7 @@ const { PromotionRulesPage } = await import('../../../../packages/modules/promot
 const EN = shippedCoreBundle('en').core!;
 const ID = '00000000-0000-4000-8000-00000000p001';
 const PROMOTION = {
-  id: ID, name: 'Summer sale', description: null, code: null, isActive: true, priority: 0, stopFurther: false,
+  id: ID, name: 'Summer sale', description: null, code: null, isActive: true, priority: 0, stopFurther: false, validFrom: null, validUntil: null, minCartSubtotal: null, organizationId: null, customerGroupId: null, productId: null, categoryId: null, criteria: [],
   action: { type: 'percentage_off_cart', percent: 10 }, rule: { kind: 'all' }, ruleId: null,
   usageLimitGlobal: null, usageLimitPerOrganization: null, usageLimitPerCustomer: null,
 };

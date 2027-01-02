@@ -66,14 +66,14 @@ describe('PromotionService.applyToCart', () => {
   });
 
   it('applies an automatic percentage_off across the whole cart', async () => {
-    await svc.upsert({ name: '10% off', kind: 'percentage_off', value: 10 });
+    await svc.create({ name: '10% off', kind: 'percentage_off', value: 10 });
     const result = await svc.applyToCart(snapshot());
     expect(result.discountTotal).toBe(13);
     expect(result.total).toBe(137);
   });
 
   it('takes a legacy percentage_off of the gross of the matching lines (#1350)', async () => {
-    await svc.upsert({ name: '10% off A', kind: 'percentage_off', value: 10, categoryId: CAT_X });
+    await svc.create({ name: '10% off A', kind: 'percentage_off', value: 10, categoryId: CAT_X });
     const result = await svc.applyToCart(
       snapshot({
         lines: [
@@ -87,7 +87,7 @@ describe('PromotionService.applyToCart', () => {
   });
 
   it('caps a legacy amount_off at the gross of the matching lines (#1396)', async () => {
-    await svc.upsert({ name: '500 off A', kind: 'amount_off', value: 500, currency: 'PLN', categoryId: CAT_X });
+    await svc.create({ name: '500 off A', kind: 'amount_off', value: 500, currency: 'PLN', categoryId: CAT_X });
     const result = await svc.applyToCart(
       snapshot({
         lines: [
@@ -101,7 +101,7 @@ describe('PromotionService.applyToCart', () => {
   });
 
   it('compares a legacy minCartSubtotal with the gross (#1396)', async () => {
-    await svc.upsert({ name: 'Over 120', kind: 'percentage_off', value: 10, minCartSubtotal: 120 });
+    await svc.create({ name: 'Over 120', kind: 'percentage_off', value: 10, minCartSubtotal: 120 });
     const taxedA = (taxRate?: number): CartSnapshot =>
       snapshot({
         lines: [
@@ -121,7 +121,7 @@ describe('PromotionService.applyToCart', () => {
   });
 
   it('takes a percentage of the exact line sum (#417): 10 % of 0.01 + 2.34 is 0.24, not the binary 0.23', async () => {
-    await svc.upsert({ name: '10% off', kind: 'percentage_off', value: 10 });
+    await svc.create({ name: '10% off', kind: 'percentage_off', value: 10 });
     const result = await svc.applyToCart(
       snapshot({
         lines: [
@@ -135,7 +135,7 @@ describe('PromotionService.applyToCart', () => {
   });
 
   it('caps amount_off at the relevant line total', async () => {
-    await svc.upsert({ name: '500 PLN off', kind: 'amount_off', value: 500, currency: 'PLN' });
+    await svc.create({ name: '500 PLN off', kind: 'amount_off', value: 500, currency: 'PLN' });
     const result = await svc.applyToCart(snapshot());
     // amount_off applies to lines (no scope = entire cart subtotal = 130);
     // capped at 130 so subtotal goes to 0 + delivery 20 = 20.
@@ -144,7 +144,7 @@ describe('PromotionService.applyToCart', () => {
   });
 
   it('free_delivery zeroes the delivery cost', async () => {
-    await svc.upsert({ name: 'Free delivery', kind: 'free_delivery', value: 0 });
+    await svc.create({ name: 'Free delivery', kind: 'free_delivery', value: 0 });
     const result = await svc.applyToCart(snapshot());
     expect(result.deliveryTotal).toBe(0);
     expect(result.discountTotal).toBe(20);
@@ -152,7 +152,7 @@ describe('PromotionService.applyToCart', () => {
   });
 
   it('only applies a coupon-coded promotion when the code is presented', async () => {
-    await svc.upsert({ name: 'WELCOME25', code: 'WELCOME25', kind: 'percentage_off', value: 25 });
+    await svc.create({ name: 'WELCOME25', code: 'WELCOME25', kind: 'percentage_off', value: 25 });
     const noCode = await svc.applyToCart(snapshot());
     expect(noCode.discountTotal).toBe(0);
     const withCode = await svc.applyToCart(snapshot({ promotionCode: 'WELCOME25' }));
@@ -160,7 +160,7 @@ describe('PromotionService.applyToCart', () => {
   });
 
   it('honours minCartSubtotal', async () => {
-    await svc.upsert({ name: 'Big basket only', kind: 'percentage_off', value: 5, minCartSubtotal: 200 });
+    await svc.create({ name: 'Big basket only', kind: 'percentage_off', value: 5, minCartSubtotal: 200 });
     expect((await svc.applyToCart(snapshot())).discountTotal).toBe(0);
     const big = await svc.applyToCart(
       snapshot({
@@ -173,7 +173,7 @@ describe('PromotionService.applyToCart', () => {
   });
 
   it('scopes percentage_off to a single category', async () => {
-    await svc.upsert({
+    await svc.create({
       name: 'CAT_X 50%',
       kind: 'percentage_off',
       value: 50,
@@ -186,7 +186,7 @@ describe('PromotionService.applyToCart', () => {
   });
 
   it('skips org-scoped promotions for the wrong organization', async () => {
-    await svc.upsert({
+    await svc.create({
       name: 'Other org only',
       kind: 'percentage_off',
       value: 10,
@@ -198,7 +198,7 @@ describe('PromotionService.applyToCart', () => {
 
   it('drops expired promotions', async () => {
     const yesterday = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-    await svc.upsert({
+    await svc.create({
       name: 'Expired',
       kind: 'percentage_off',
       value: 50,
@@ -209,7 +209,7 @@ describe('PromotionService.applyToCart', () => {
   });
 
   it('skips inactive promotions without deleting them', async () => {
-    const promo = await svc.upsert({
+    const promo = await svc.create({
       name: 'Paused',
       kind: 'percentage_off',
       value: 25,
@@ -235,7 +235,7 @@ describe('PromotionService.applyToCart', () => {
    */
   it('refuses an attribute criterion naming an attribute that does not exist', async () => {
     await expect(
-      svc.upsert({
+      svc.create({
         name: 'Ten percent off nothing at all',
         kind: 'percentage_off',
         value: 10,

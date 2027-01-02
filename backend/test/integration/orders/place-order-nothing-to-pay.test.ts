@@ -37,7 +37,7 @@ describe('an order with nothing to pay (issue #3575)', () => {
     h = await setupBackendServer({ organizationsMailer: mailer });
     await topUpStock(h.em(), [SEED_PRODUCT_101_ID]);
     await setSellerSettings(h);
-    await promotionServiceFor(h).upsert({ code: COUPON, name: 'All of it', kind: 'percentage_off', value: 100 });
+    await promotionServiceFor(h).create({ code: COUPON, name: 'All of it', kind: 'percentage_off', value: 100 });
   });
   afterAll(async () => {
     if (h) await clearSellerSettings(h);

@@ -60,6 +60,8 @@ function otherDeps(): Omit<PromotionRoutesDeps, 'catalogPromoAttributes'> {
     statsService: refusing<PromotionRoutesDeps['statsService']>('statsService'),
     requireAdmin: () => async () => {},
     ruleTargets: {},
+    nameStats: async (stats) => stats,
+    timeZone: refusing<{ read: PromotionRoutesDeps['timeZone'] }>('timeZone').read,
   };
 }
 

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { BadgePercent, Plus } from 'lucide-react';
-import { ApiError, apiClient, formatDateTime, formatMoney, useAuth, formatNumber } from '@endora-commerce/admin-kit/lib';
-import { Badge, Button, EmptyState } from '@endora-commerce/admin-kit/ui';
+import { ApiError, apiClient, formatMoney, useAuth, formatNumber } from '@endora-commerce/admin-kit/lib';
+import { Alert, AlertDescription, Badge, Button, EmptyState, Select } from '@endora-commerce/admin-kit/ui';
 import {
   ListPage,
+  ListToolbar,
   ResponsiveTable,
   RowActionMenu,
   RowActionMenuItem,
@@ -15,13 +16,22 @@ import {
   type ResponsiveColumn,
 } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import type { PromotionListResponse } from '@endora-commerce/contracts';
+import { formatMoment, promotionStatusSchema, type PromotionListResponse, type PromotionStatus } from '@endora-commerce/contracts';
 import { ACTION_TYPES, effectValue } from '../lib/effect-value.js';
+import { usePromotionTimeZone } from '../lib/use-promotion-time-zone.js';
 
 type AdminPromotion = PromotionListResponse['data'][number];
 
 /** `GET /api/v1/admin/promotions` serves at most 200 rows a page (issue #1664). */
 const MAX_PAGE_SIZE = 200;
+
+const STATUS_BADGE: Record<PromotionStatus, 'success' | 'warning' | 'secondary' | 'outline'> = {
+  active: 'success',
+  scheduled: 'warning',
+  used_up: 'secondary',
+  ended: 'secondary',
+  off: 'outline',
+};
 
 /**
  * The promotions list (feature 045; issue #1664, UX audit SALES-24): the kit
@@ -37,7 +47,10 @@ export const PromotionsPage = (): ReactNode => {
   const canWrite = hasPermission('promotions:write');
   const canDelete = hasPermission('promotions:delete');
   const pager = useListPagination({ scope: 'promotions', maxPageSize: MAX_PAGE_SIZE });
-  const { syncTotal } = pager;
+  const { resetPage, syncTotal } = pager;
+  const [status, setStatus] = useState<PromotionStatus | ''>('');
+  const statusRef = useRef<HTMLSelectElement>(null);
+  const { timeZone, failed: zoneFailed, retry: retryZone } = usePromotionTimeZone();
   const [rows, setRows] = useState<AdminPromotion[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -50,7 +63,7 @@ export const PromotionsPage = (): ReactNode => {
     setLoadError(null);
     try {
       const res = await apiClient.get<PromotionListResponse>(
-        `/api/v1/admin/promotions?page=${page}&pageSize=${pageSize}`,
+        `/api/v1/admin/promotions?page=${page}&pageSize=${pageSize}${status ? `&status=${status}` : ''}`,
       );
       setRows(res.data);
       setTotal(res.meta.total);
@@ -60,7 +73,7 @@ export const PromotionsPage = (): ReactNode => {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, syncTotal]);
+  }, [page, pageSize, status, syncTotal]);
 
   useEffect(() => {
     void refresh();
@@ -108,6 +121,9 @@ export const PromotionsPage = (): ReactNode => {
   const criteriaLabel = (p: AdminPromotion): string =>
     p.criteria.length > 0 ? p.criteria.map(criterionLabel).join('; ') : '—';
 
+  const moment = (at: string | null): string =>
+    formatMoment(at, language, timeZone ?? '', { dateStyle: 'medium', timeStyle: 'short' }) || '—';
+
   const columns: ResponsiveColumn<AdminPromotion>[] = [
     {
       id: 'name',
@@ -129,7 +145,7 @@ export const PromotionsPage = (): ReactNode => {
     {
       id: 'value',
       header: t('promotions.column.value'),
-      render: (p) => <span className="tabular-nums">{effectValue(p, language)}</span>,
+      render: (p) => <span className="tabular-nums">{effectValue(p, language, tp)}</span>,
     },
     {
       id: 'minCart',
@@ -139,14 +155,15 @@ export const PromotionsPage = (): ReactNode => {
     },
     {
       id: 'valid',
-      header: t('promotions.column.valid'),
+      header: timeZone === null ? t('promotions.column.valid') : `${t('promotions.column.valid')} (${timeZone})`,
       hideOnMobile: true,
       render: (p) => (
         <span className="text-xs text-muted-foreground">
-          {tp('list.validRange', {
-            from: p.validFrom ? formatDateTime(p.validFrom, language) : '—',
-            until: p.validUntil ? formatDateTime(p.validUntil, language) : '—',
-          })}
+          {p.validFrom === null && p.validUntil === null
+            ? '—'
+            : timeZone === null
+              ? null
+              : tp('list.validRange', { from: moment(p.validFrom), until: moment(p.validUntil) })}
         </span>
       ),
     },
@@ -157,15 +174,16 @@ export const PromotionsPage = (): ReactNode => {
       render: (p) => <span className="text-xs">{criteriaLabel(p)}</span>,
     },
     {
-      id: 'active',
-      header: t('promotions.column.active'),
-      render: (p) => (
-        <Badge variant={p.isActive ? 'success' : 'secondary'}>
-          {p.isActive ? t('promotions.active.yes') : t('promotions.active.no')}
-        </Badge>
-      ),
+      id: 'status',
+      header: tp('list.status.label'),
+      render: (p) => <Badge variant={STATUS_BADGE[p.status]}>{tp(`list.status.${p.status}`)}</Badge>,
     },
   ];
+
+  const clearStatus = (): void => {
+    setStatus('');
+    resetPage();
+  };
 
   const load: ListPageLoad = loading
     ? { kind: 'loading' }
@@ -189,21 +207,62 @@ export const PromotionsPage = (): ReactNode => {
             </Button>
           ) : null
         }
+        toolbar={
+          <ListToolbar
+            className="flex-1"
+            label={tp('list.toolbar')}
+            filters={
+              <Select
+                ref={statusRef}
+                aria-label={tp('list.status.label')}
+                value={status}
+                onChange={(event) => {
+                  setStatus(event.target.value as PromotionStatus | '');
+                  resetPage();
+                }}
+                className="w-44"
+              >
+                <option value="">{tp('list.status.all')}</option>
+                {promotionStatusSchema.options.map((value) => (
+                  <option key={value} value={value}>
+                    {tp(`list.status.${value}`)}
+                  </option>
+                ))}
+              </Select>
+            }
+            filtersActive={status !== ''}
+            onClearFilters={clearStatus}
+          />
+        }
         load={load}
         onRetry={(): void => void refresh()}
         count={tp('list.count', { count: total })}
         pagination={pager.footer(total)}
       >
+        {zoneFailed ? (
+          <Alert variant="warning" className="mb-4">
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              {tp('list.zoneFailed')}
+              <Button type="button" variant="outline" size="sm" onClick={retryZone}>
+                {t('common.action.retry')}
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <ResponsiveTable
           data={rows}
           keyExtractor={(p) => p.id}
           columns={columns}
           emptyState={
-            <EmptyState
-              icon={<BadgePercent size={20} />}
-              title={tp('list.emptyTitle')}
-              description={tp('list.empty')}
-            />
+            status === '' ? (
+              <EmptyState
+                icon={<BadgePercent size={20} />}
+                title={tp('list.emptyTitle')}
+                description={tp('list.empty')}
+              />
+            ) : (
+              <EmptyState variant="no-results" onClearFilters={clearStatus} focusAfterClear={statusRef} />
+            )
           }
           renderActions={(p) => (
             <RowActionMenu label={tp('list.rowMenu.label', { name: p.name })}>

@@ -70,6 +70,22 @@ export class PromotionUsageService {
   constructor(private readonly emFactory: () => EntityManager) {}
 
   /**
+   * The promotions whose total limit is reached, in one query (issue #3990). With an active coupon a
+   * promotion applies only through one, and `buildGuards` then counts the limit per coupon or batch.
+   */
+  async usedUp(): Promise<Set<string>> {
+    const rows = (await this.emFactory().execute(
+      `select p."id" from "promotions" p
+         join "promotion_usage_counters" c on c."scope_type" = 'global' and c."scope_key" = p."id"::text
+        where c."count" >= p."usage_limit_global"
+          and not exists (
+            select 1 from "promotion_coupons" pc where pc."promotion_id" = p."id" and pc."is_active"
+          )`,
+    )) as Array<{ id: string }>;
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /**
    * Soft check (best-effort) — returns the set of promotion ids whose
    * promotion-level limits are already met for this context, so the resolver
    * can exclude them. The authoritative gate is `finalize`.

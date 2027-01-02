@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   compareDecimals,
@@ -12,6 +13,7 @@ import {
   type PromotionApplication,
   type PromotionCriterion,
   type PromotionRule,
+  type PromotionStatus,
   isUuidShape,
 } from '@endora-commerce/contracts';
 import { lineGrossExact, linesGross, linesSubtotal, percentOf, round2 } from '../actions/util.js';
@@ -45,6 +47,8 @@ import { makeCreatePromotionCommand, type PromotionInputValidator } from '../com
 import { makeUpdatePromotionCommand } from '../commands/update-promotion.command.js';
 import { makeDeletePromotionCommand, PromotionToDeleteMissingError } from '../commands/delete-promotion.command.js';
 import type { UpsertPromotionInput } from './promotion-data.js';
+import { codeTaken, refusingTakenCode } from './promotion-code-taken.js';
+import { promotionStatusWhere } from './promotion-status.js';
 import { assertRuleValues } from './rule-values-refusal.js';
 
 export type { UpsertPromotionInput } from './promotion-data.js';
@@ -218,19 +222,30 @@ export class PromotionService {
   /**
    * One page of promotions by name, and the total across every page (issue
    * #1664). `id` breaks a name tie, or a page boundary could repeat a row and
-   * skip another. No `limit` reads the whole list.
+   * skip another. No `limit` reads the whole list. `status` keeps the ones that stand there at `now`.
    */
-  async listPage(page: { offset: number; limit?: number }): Promise<{ rows: Promotion[]; total: number }> {
+  async listPage(page: {
+    offset: number;
+    limit?: number;
+    status?: PromotionStatus | undefined;
+    now?: Date;
+  }): Promise<{ rows: Promotion[]; total: number; usedUp: ReadonlySet<string> }> {
+    const usedUp = await this.usedUp();
     const [rows, total] = await this.emFactory().findAndCount(
       Promotion,
-      {},
+      page.status === undefined ? {} : promotionStatusWhere(page.status, page.now ?? new Date(), usedUp),
       {
         orderBy: { name: 'asc', id: 'asc' },
         offset: page.offset,
         ...(page.limit === undefined ? {} : { limit: page.limit }),
       },
     );
-    return { rows, total };
+    return { rows, total, usedUp };
+  }
+
+  /** The promotions whose total limit of uses is reached. */
+  usedUp(): Promise<ReadonlySet<string>> {
+    return this.usageService.usedUp();
   }
 
   async getById(id: string): Promise<Promotion> {
@@ -241,30 +256,23 @@ export class PromotionService {
   }
 
   /**
-   * Create a promotion, or edit the one that already has `input.code` — the
-   * `promotion.create` and `promotion.update` Commands (issue #1844). A new
-   * promotion is bound to the system-default channel after its Command
-   * commits, as it was before the write was a Command.
+   * Create a promotion — the `promotion.create` Command (issue #1844). It is
+   * bound to the system-default channel after its Command commits, as it was
+   * before the write was a Command. A code another promotion has is refused
+   * (issue #4014).
    */
-  async upsert(input: UpsertPromotionInput): Promise<Promotion> {
-    const existing = input.code
-      ? await this.emFactory().findOne(Promotion, { code: input.code })
-      : null;
-    if (existing) {
-      const { promotion } = await this.commandBus.run(
-        makeUpdatePromotionCommand({ promotionId: existing.id, input, validate: this.#validate }),
-      );
-      return promotion;
-    }
-    const row = await this.commandBus.run(makeCreatePromotionCommand({ input, validate: this.#validate }));
+  async create(input: UpsertPromotionInput): Promise<Promotion> {
+    const row = await refusingTakenCode(input, () =>
+      this.commandBus.run(makeCreatePromotionCommand({ input, validate: this.#validate })),
+    );
     await this.salesChannelMembership.bindToDefaultIfEmpty('promotion', row.id);
     return row;
   }
 
   /** Feature 045 — update an existing promotion by id (admin edit path): the `promotion.update` Command. */
   async updateById(id: string, input: UpsertPromotionInput): Promise<Promotion> {
-    const { promotion } = await this.commandBus.run(
-      makeUpdatePromotionCommand({ promotionId: id, input, validate: this.#validate }),
+    const { promotion } = await refusingTakenCode(input, () =>
+      this.commandBus.run(makeUpdatePromotionCommand({ promotionId: id, input, validate: this.#validate })),
     );
     return promotion;
   }
@@ -279,8 +287,16 @@ export class PromotionService {
     existing: Promotion | null,
   ): Promise<void> {
     if (input.criteria) {
-      await this.validateCriteria(input.criteria);
+      // A criterion already stored, sent back unchanged, is not refused: removing another one must not
+      // fail because an attribute has since been taken out of promotion rules.
+      await this.validateCriteria(
+        input.criteria.filter((criterion) => !existing?.criteria.some((stored) => isDeepStrictEqual(stored, criterion))),
+      );
     }
+    if (input.code && input.code !== existing?.code && (await em.count(Promotion, { code: input.code })) > 0) {
+      throw codeTaken(input.code);
+    }
+    assertEndAfterStart(input, existing);
     assertRuleValues(input.rule, existing?.ruleDefinition);
     if (input.action && !this.actionRegistry.has(input.action.type)) {
       throw new HttpError(
@@ -899,4 +915,17 @@ function buildRuleContext(
     isPromoEligibleAttribute: (key) => attributeLookup.get(key)?.isPromoRule ?? false,
     onSkip,
   };
+}
+
+/** Refuses dates that end a promotion before it starts; dates already stored, sent back unchanged, are not refused. */
+function assertEndAfterStart(input: UpsertPromotionInput, existing: Promotion | null): void {
+  const timeOf = (sent: string | null | undefined, stored: Date | null | undefined): number | null =>
+    sent === undefined ? (stored?.getTime() ?? null) : sent === null ? null : new Date(sent).getTime();
+  const from = timeOf(input.validFrom, existing?.validFrom);
+  const until = timeOf(input.validUntil, existing?.validUntil);
+  if (from === null || until === null || until > from) return;
+  if (existing && from === existing.validFrom?.getTime() && until === existing.validUntil?.getTime()) return;
+  throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, 'The end of a promotion must be later than its start.', [
+    { path: 'validUntil', issue: 'ends_before_start' },
+  ]);
 }

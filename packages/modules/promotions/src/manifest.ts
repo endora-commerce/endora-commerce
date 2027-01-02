@@ -60,6 +60,8 @@ export const manifest = defineModuleManifest({
     'dictionaries',
     'orders',
     'organizations',
+    // Issue #3990 — `settingsReadPort`, for the time zone promotion dates are written in.
+    'settings',
   ],
   // Issue #3112 — two of the Rule Builder's pickers. `customer_accounts`, the owner of the customer
   // groups the third one lists, is reached through `orders`.
@@ -142,6 +144,8 @@ export const manifest = defineModuleManifest({
     // token glued to an English message. The usage limit is a buyer's: with a
     // coupon applied, the token `with_coupon` picks the sentence naming it.
     { code: 'PROMOTION_USAGE_LIMIT_REACHED', tokens: ['with_coupon'] },
+    // Issue #4014 — creating with a taken code used to edit the promotion that has it.
+    { code: 'PROMOTION_CODE_TAKEN' },
     { code: 'PROMOTION_COUPON_CODE_TAKEN' },
     { code: 'PROMOTION_COUPON_SPACE_EXHAUSTED' },
     { code: 'PROMOTION_RULE_NAME_TAKEN' },
@@ -154,7 +158,12 @@ export const manifest = defineModuleManifest({
   docs: { dir: 'docs' },
   permissions: [
     { code: PROMOTION_PERMISSIONS.READ, label: 'View promotions' },
-    { code: PROMOTION_PERMISSIONS.WRITE, label: 'Create + edit promotions and rules' },
+    {
+      code: PROMOTION_PERMISSIONS.WRITE,
+      label: 'Create + edit promotions and rules',
+      // Advisory (D-175): an action for one product chooses it with the shared product picker.
+      requires: ['catalog:read'],
+    },
     { code: PROMOTION_PERMISSIONS.DELETE, label: 'Delete promotions and rules' },
   ],
   actions: [

@@ -52,6 +52,8 @@ const PROMOTION = {
   isActive: true,
   priority: 0,
   stopFurther: false,
+  validFrom: null, validUntil: null, minCartSubtotal: null, organizationId: null, customerGroupId: null,
+  productId: null, categoryId: null, criteria: [],
   action: { type: 'percentage_off_cart', percent: 10 },
   rule: { kind: 'all' },
   ruleId: null,

@@ -20,7 +20,8 @@ function organizationsOf(rule: PromotionRule): string[] {
   return [];
 }
 
-const loadOrganizations = async (request: LookupRequest): Promise<RuleFieldOption[]> =>
+/** What a picker of organizations asks its list with; it needs no more than `promotions:read`. */
+export const loadOrganizations = async (request: LookupRequest): Promise<RuleFieldOption[]> =>
   (await promotionsClient.ruleTargetOrganizations(request)).map((o) => ({ value: o.id, label: o.name || o.id }));
 
 /**

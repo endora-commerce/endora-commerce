@@ -8317,7 +8317,25 @@
         }
       }
     },
+    "/api/v1/admin/promotions/rule-targets/products": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/promotions/rule-targets/sales-channels": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/promotions/time-zone": {
       "get": {
         "responses": {
           "200": {

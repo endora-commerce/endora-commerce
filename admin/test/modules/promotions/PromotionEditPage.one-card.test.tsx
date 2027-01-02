@@ -7,7 +7,7 @@ import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
 
 /**
- * Issue #1546 (UX audit 2026-11-17, SALES-23) — the promotion editor is one card of four
+ * Issue #1546 (UX audit 2026-11-17, SALES-23) — the promotion editor is one card of
  * sections committed by the one Save, which says when the form holds unsaved changes. Copying
  * a saved rule over a rule the operator already built asks first (WCAG 3.3.4). Every label of
  * the action is translated and linked to its control. The coupons, which write on their own,
@@ -43,6 +43,9 @@ const CORE_EN = JSON.parse(
 const CORE_PL = JSON.parse(
   readFileSync(resolve(process.cwd(), '../packages/modules/_i18n/i18n/pl.json'), 'utf8'),
 ) as Record<string, string>;
+const PROMOTIONS_EN = JSON.parse(
+  readFileSync(resolve(process.cwd(), '../packages/modules/promotions/i18n/en.json'), 'utf8'),
+) as Record<string, string>;
 const en = (key: string): string => {
   const value = CORE_EN[key];
   if (value === undefined) throw new Error(`missing en key ${key}`);
@@ -71,6 +74,8 @@ function promotion(rule: unknown): Record<string, unknown> {
     isActive: true,
     priority: 0,
     stopFurther: false,
+    validFrom: null, validUntil: null, minCartSubtotal: null, organizationId: null, customerGroupId: null,
+    productId: null, categoryId: null, criteria: [],
     action: { type: 'percentage_off_cart', percent: 10 },
     rule,
     ruleId: null,
@@ -105,7 +110,7 @@ function renderAt(path: string): void {
         contributions: [],
       },
     ),
-    { core: CORE_EN },
+    { core: CORE_EN, promotions: PROMOTIONS_EN },
   );
 }
 
@@ -144,8 +149,8 @@ beforeEach(() => {
   putSpy.mockReset();
 });
 
-describe('PromotionEditPage — one card, four sections, one Save (SALES-23)', () => {
-  it('draws General, Action, Rule and Limits as sections of one card', async () => {
+describe('PromotionEditPage — one card, one Save (SALES-23)', () => {
+  it('draws its parts as sections of one card', async () => {
     await renderEditor();
     const cards = form().querySelectorAll('[data-slot="card"]');
     expect(cards).toHaveLength(1);
@@ -154,8 +159,10 @@ describe('PromotionEditPage — one card, four sections, one Save (SALES-23)', (
       .map((h) => h.textContent);
     expect(headings).toEqual([
       en('promotions.edit.general'),
+      PROMOTIONS_EN['edit.validity.title'],
       en('promotions.edit.action'),
       en('promotions.edit.rule'),
+      PROMOTIONS_EN['edit.restrictions.title'],
       en('promotions.edit.limits'),
     ]);
     for (const name of headings) {
@@ -271,7 +278,6 @@ describe('PromotionEditPage copy (EN + PL)', () => {
       'promotions.edit.ruleCopyMessage',
       ...['percent', 'amount', 'buyQuantity', 'freeQuantity', 'target', 'spendStep', 'nth',
         'productId', 'buyUnits', 'freeUnits'].map((k) => `promotions.actionField.${k}`),
-      'promotions.actionField.productIdPlaceholder',
       'promotions.actionTarget.cheapest',
       'promotions.actionTarget.most_expensive',
       'promotions.generator.formatAlnum',

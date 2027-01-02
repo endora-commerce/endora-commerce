@@ -1,13 +1,16 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
+import { permissionsNotHeld, promotionTimeZoneResponseSchema, SALES_CHANNEL_TIME_ZONE_SETTING, salesChannelTimeZoneFor } from '@endora-commerce/contracts';
 import type { ChannelMemberEntityType } from '@endora-commerce/contracts';
 import type {
   CatalogCategoryReadPort,
   CatalogProductReadPort,
   CatalogPromoAttributePort,
+  CustomerAccountReadPort,
   CustomerGroupReadPort,
   DeliveryMethodReadPort,
   OrganizationDetailsPort,
   PaymentMethodReadPort,
+  PermissionReadPort,
   PromotionApplyPort,
   PromotionCodePort,
   DictionaryValidator,
@@ -19,6 +22,7 @@ import type {
   RequireAdminFactory,
   SalesChannelMembershipPort,
   SalesChannelResolutionPort,
+  SettingsReadPort,
 } from '@endora-commerce/platform/kernel';
 import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import type { CommandBus } from '@endora-commerce/platform/commands';
@@ -34,6 +38,7 @@ import { PromotionCodeService } from './services/promotion-code-port.js';
 import { CouponService } from './services/coupon-service.js';
 import { PromotionRuleStore } from './services/promotion-rule-store.js';
 import { PromotionStatsService } from './services/promotion-stats-service.js';
+import { nameStatsBreakdown } from './services/stats-names.js';
 import { registerPromotionRoutes } from './routes.js';
 import type { PromotionRuleTargetPorts } from './routes.js';
 import { createRuleTargets } from './services/rule-targets.js';
@@ -116,6 +121,8 @@ export interface PromotionsCradle {
   readonly organizationReadPort: OrganizationReadPort;
   /** The Rule Builder's picker sources; a composition may contribute its own. */
   readonly promotionRuleTargets: PromotionRuleTargetPorts;
+  /** The time zone of the default sales channel, which promotion dates are written in (issue #3990). */
+  readonly settingsReadPort: SettingsReadPort;
   readonly promotionService: PromotionService;
   readonly promotionCouponService: CouponService;
   readonly promotionRuleStore: PromotionRuleStore;
@@ -158,6 +165,7 @@ export function registerModule(ctx: ModuleContext): void {
             customerGroups: lazyPort<CustomerGroupReadPort>(ctx, 'customerGroupReadPort'),
             organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
             categories: lazyPort<CatalogCategoryReadPort>(ctx, 'catalogCategoryReadPort'),
+            products: lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
             paymentMethods: () =>
               effectiveState.isPresent('payment_methods')
                 ? lazyPort<PaymentMethodReadPort>(ctx, 'paymentMethodReadPort')
@@ -294,6 +302,29 @@ export function registerModule(ctx: ModuleContext): void {
         'catalogPromoAttributePort',
       ),
       ruleTargets: promotionRuleTargets,
+      nameStats: (stats, adminUserId) =>
+        nameStatsBreakdown(
+          stats,
+          {
+            targets: promotionRuleTargets,
+            customers: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
+            organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
+            mayReadCustomers: async (reader) =>
+              permissionsNotHeld(
+                ['customers:read'],
+                await lazyPort<PermissionReadPort>(ctx, 'permissionService').listPermissions(reader),
+              ).length === 0,
+          },
+          adminUserId,
+        ),
+      timeZone: async () =>
+        salesChannelTimeZoneFor(
+          (id) =>
+            ctx
+              .cradle<PromotionsCradle>()
+              .settingsReadPort.get(SALES_CHANNEL_TIME_ZONE_SETTING, id, promotionTimeZoneResponseSchema.shape.data.shape.timeZone),
+          (await lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort').getSystemDefault()).id,
+        ),
     });
   });
 

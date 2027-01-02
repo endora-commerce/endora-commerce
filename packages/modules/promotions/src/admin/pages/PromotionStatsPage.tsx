@@ -26,10 +26,17 @@ export const PromotionStatsPage = (): ReactNode => {
     void promotionsClient.stats(id, groupBy).then(setData).catch(() => setData(null));
   }, [id, groupBy]);
 
+  /** What a bar stands for. Two bars may say the same; each keeps its place and its figures. */
+  const nameOf = ({ key, label, unnamed }: PromotionUsageStats['breakdown'][number]): string => {
+    if (unnamed === 'no_access') return tp('stats.noAccess');
+    if (unnamed === 'deleted') return tp(`stats.deleted.${data?.groupBy ?? groupBy}`);
+    return label ?? key ?? '—';
+  };
+
   const option = {
     tooltip: {},
     grid: { left: 40, right: 16, top: 16, bottom: 40 },
-    xAxis: { type: 'category' as const, data: (data?.breakdown ?? []).map((b) => b.key ?? '—') },
+    xAxis: { type: 'category' as const, data: (data?.breakdown ?? []).map(nameOf) },
     yAxis: { type: 'value' as const },
     series: [
       {

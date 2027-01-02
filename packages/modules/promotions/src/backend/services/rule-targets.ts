@@ -1,6 +1,7 @@
 import { isUuidShape } from '@endora-commerce/contracts';
 import type {
   CatalogCategoryReadPort,
+  CatalogProductReadPort,
   CustomerGroupReadPort,
   DeliveryMethodReadPort,
   OrganizationDetailsPort,
@@ -18,6 +19,7 @@ export interface RuleTargetSources {
   readonly customerGroups: Pick<CustomerGroupReadPort, 'listAll'>;
   readonly organizations: Pick<OrganizationDetailsPort, 'searchByName' | 'findByIds'>;
   readonly categories: Pick<CatalogCategoryReadPort, 'listAll'>;
+  readonly products: Pick<CatalogProductReadPort, 'findByIds'>;
   /** `null` while `payment_methods` is off or not installed: its picker is empty then. */
   readonly paymentMethods: () => Pick<PaymentMethodReadPort, 'listActive'> | null;
   /** `null` while `delivery_methods` is off or not installed: its picker is empty then. */
@@ -84,6 +86,10 @@ export function createRuleTargets(sources: RuleTargetSources): Required<Promotio
         name: labelOf(category.name),
         parentCategoryId: category.parentCategoryId,
       })),
+    products: async ({ ids = [] } = {}) =>
+      (await sources.products.findByIds(ids.filter((id) => isUuidShape(id))))
+        .filter((product) => product.deletedAt === null)
+        .map(({ id, sku, name }) => ({ id, sku, name })),
     paymentMethods: async () => ((await sources.paymentMethods()?.listActive()) ?? []).map(named),
     deliveryMethods: async () => ((await sources.deliveryMethods()?.listActive()) ?? []).map(named),
   };

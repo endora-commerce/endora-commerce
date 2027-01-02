@@ -3662,6 +3662,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       '`409 VALIDATION_FAILED` reading `coupon_code_taken: <code>`; the code travels as ' +
       '`couponCode` because `details.code` is the token slot.',
   },
+  PROMOTION_CODE_TAKEN: {
+    to: 'promotions',
+    reason:
+      'Minted by issue #4014 for a promotion created with, or changed to, a code another promotion ' +
+      'has. The create used to edit that other promotion and the change ended in the constraint.',
+  },
   PROMOTION_COUPON_SPACE_EXHAUSTED: {
     to: 'promotions',
     reason:

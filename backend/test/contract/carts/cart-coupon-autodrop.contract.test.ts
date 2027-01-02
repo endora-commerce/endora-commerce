@@ -35,7 +35,7 @@ describe('GET /api/v1/cart — coupon auto-drop on read', () => {
   });
 
   it('keeps an eligible coupon present on read', async () => {
-    await promotionService.upsert({
+    await promotionService.create({
       code: 'STAY',
       name: 'Stays applied',
       kind: 'percentage_off',
@@ -77,7 +77,7 @@ describe('GET /api/v1/cart — coupon auto-drop on read', () => {
     // Min spend = 100 PLN. After we add a low-priced line and apply the
     // code, the line price (snapshot) may be lower than the min; we
     // expect the read-side reevaluation to drop the code.
-    await promotionService.upsert({
+    const { id } = await promotionService.create({
       code: 'BIGMIN',
       name: 'High minimum',
       kind: 'percentage_off',
@@ -101,7 +101,7 @@ describe('GET /api/v1/cart — coupon auto-drop on read', () => {
     expect(apply.statusCode).toBe(200);
 
     // Now raise the min spend so the cart no longer qualifies.
-    await promotionService.upsert({
+    await promotionService.updateById(id, {
       code: 'BIGMIN',
       name: 'High minimum',
       kind: 'percentage_off',
@@ -128,7 +128,7 @@ describe('GET /api/v1/cart — coupon auto-drop on read', () => {
   });
 
   it('drops a coupon whose code was deleted (no longer in promotions table)', async () => {
-    await promotionService.upsert({
+    await promotionService.create({
       code: 'WILLDIE',
       name: 'Soon-deleted',
       kind: 'percentage_off',
