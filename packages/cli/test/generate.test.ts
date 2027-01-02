@@ -655,7 +655,7 @@ describe('endora generate declares the release modules the installed ones need',
         `}\n`,
     );
     expect(steps.map((step) => [step.command, step.bin, step.argv, step.cwd])).toEqual([
-      ['pnpm install', 'pnpm', ['install'], root],
+      ['pnpm install --no-frozen-lockfile', 'pnpm', ['install', '--no-frozen-lockfile'], root],
     ]);
     expect(result.declared).toEqual([
       {

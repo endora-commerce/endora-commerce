@@ -73,8 +73,10 @@ until it does not, while exiting with `0`:
    version, so pnpm resolves them again — including the peers it installed by itself. It does the
    same for a third-party library that is older than the release needs. See
    [Libraries the release needs](#libraries-the-release-needs).
-5. It runs `pnpm install` and `pnpm run setup` in the instance, then `pnpm install` in the
-   storefront. Each command is printed before it runs.
+5. It runs `pnpm install --no-frozen-lockfile` and `pnpm run setup` in the instance, then the same
+   install in the storefront. Each command is printed before it runs. The flag lets the command run
+   in a pipeline too, where pnpm otherwise refuses to change `pnpm-lock.yaml`. The release you leave
+   runs the command: from `0.118.x` or earlier, in a pipeline, type `CI=false pnpm run upgrade`.
 
 Already at the version you asked for, it says so and changes nothing.
 

@@ -76,8 +76,11 @@ i kończy się kodem `0`:
    rozwiązał je ponownie — także peery, które zainstalował sam. To samo robi z biblioteką
    zewnętrzną, która jest starsza, niż potrzebuje wydanie. Zobacz
    [Biblioteki, których potrzebuje wydanie](#libraries-the-release-needs).
-5. Uruchamia `pnpm install` i `pnpm run setup` w instancji, a potem `pnpm install` w repozytorium
-   storefrontu. Każde polecenie jest wypisywane, zanim się wykona.
+5. Uruchamia `pnpm install --no-frozen-lockfile` i `pnpm run setup` w instancji, a potem tę samą
+   instalację w repozytorium storefrontu. Każde polecenie jest wypisywane przed uruchomieniem. Dzięki tej
+   fladze polecenie działa także w pipeline, gdzie pnpm domyślnie odmawia zmiany `pnpm-lock.yaml`.
+   Polecenie wykonuje wydanie, z którego wychodzisz: z `0.118.x` lub starszego w pipeline wpisz
+   `CI=false pnpm run upgrade`.
 
 Jeśli instancja jest już w żądanej wersji, polecenie to mówi i niczego nie zmienia.
 
