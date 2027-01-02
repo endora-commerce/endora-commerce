@@ -1,5 +1,6 @@
 import type {
   AuditReferenceLabel,
+  AuditReferenceReader,
   AuditReferenceRegistryPort,
   AuditReferenceResolver,
 } from '@endora-commerce/contracts';
@@ -50,6 +51,7 @@ export class AuditReferenceRegistry implements AuditReferenceRegistryPort {
     referenceType: string,
     ids: readonly string[],
     language?: string,
+    reader?: AuditReferenceReader,
   ): Promise<ReadonlyMap<string, AuditReferenceLabel>> {
     const out = new Map<string, AuditReferenceLabel>();
     if (ids.length === 0) return out;
@@ -59,7 +61,7 @@ export class AuditReferenceRegistry implements AuditReferenceRegistryPort {
     // operator's flip has to take effect without a restart.
     if (!resolver || !this.isModulePresent(resolver.ownerModuleId)) return out;
 
-    for (const row of await resolver.resolve(ids, language)) {
+    for (const row of await resolver.resolve(ids, language, reader)) {
       if (row.label.length > 0) out.set(row.id, row);
     }
     return out;

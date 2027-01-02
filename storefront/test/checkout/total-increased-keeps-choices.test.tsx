@@ -35,6 +35,7 @@ let created: number;
 let courierPrice: number;
 /** The payer a quote names, which the page learns from its first preview. */
 let quoted: boolean;
+let me: unknown;
 let orders: Array<Record<string, unknown>>;
 
 vi.mock('../../lib/session', () => ({
@@ -60,9 +61,9 @@ vi.mock('../../lib/api/cart', async (importOriginal) => ({
 }));
 vi.mock('../../lib/api/organization', () => ({
   listAddresses: async () => addresses,
-  createAddress: async () => {
+  createAddress: async (_session: string, body: Partial<AddressSummary>) => {
     created += 1;
-    addresses = [...addresses, address(TYPED)];
+    addresses = [...addresses, { ...address(TYPED), ...body }];
     return { id: TYPED };
   },
 }));
@@ -76,7 +77,7 @@ vi.mock('../../lib/api/pricing', () => ({ PRICING_UNAVAILABLE: 'pricing_unavaila
 vi.mock('../../lib/api/dictionary', () => ({ listCountries: async () => [{ code: 'PL', label: 'Poland' }] }));
 vi.mock('../../lib/api/credit-limit', () => ({ getMyCreditLimit: async () => null }));
 vi.mock('../../lib/api/quick-order', () => ({ getResolvedQuickOrderDefaults: async () => null }));
-vi.mock('../../lib/api/account', () => ({ getMe: async () => null }));
+vi.mock('../../lib/api/account', () => ({ getMe: async () => me }));
 vi.mock('../../components/CreditLimitWidget', () => ({ CreditLimitWidget: () => null }));
 vi.mock('../../components/analytics/EcommerceTrackers', () => ({ BeginCheckoutTracker: () => null }));
 
@@ -182,6 +183,7 @@ beforeEach(() => {
   courierPrice = 10;
   quoted = false;
   orders = [];
+  me = null;
   vi.stubEnv('BACKEND_BASE_URL', 'http://backend.test');
   vi.stubGlobal('fetch', fetchBackend);
 });
@@ -236,6 +238,28 @@ describe('ordering again after a higher total', () => {
     expect(orders[1]).toMatchObject({ deliveryAddressId: TYPED, deliveryMethodId: COURIER, paymentMethodId: TRANSFER,
       customerNote: 'Please call first.', expectedTotal: { amount: '53', currency: 'PLN' } });
     expect(created).toBe(1);
+  });
+
+  it('saves the chosen registered address once, also when the order goes again from the first page', async () => {
+    me = {
+      customerAccount: { id: 'acc-1', permissions: ['addresses.manage'] }, impersonation: null,
+      organization: { id: 'org-1', name: 'Acme', legalName: 'Acme Sp. z o.o.', isPersonal: false, canTransact: true, taxId: null,
+        registeredAddress: { street: 'Siedziby 5', postalCode: '00-950', city: 'Warszawa', country: 'PL' } },
+    };
+    const first = await open();
+    const data = chosen(first, { deliveryMethodId: COURIER, paymentMethodId: TRANSFER, billingRegisteredAddress: '1' });
+    data.delete('billingSameAsShipping');
+    expect(created).toBe(0);
+    courierPrice = 20;
+    await place(first, data);
+    expect(addresses.at(-1)).toMatchObject({ kind: 'billing', recipientName: 'Acme Sp. z o.o.', street: 'Siedziby 5', postalCode: '00-950' });
+    // The checkout as it reopens has it chosen among the saved ones.
+    expect(new FormData((await open()).form).get('billingAddressId')).toBe(TYPED);
+    // Back in the browser, and the same page sent again.
+    data.set('expectedTotal', '53');
+    expect(await place(first, data)).toBe('/checkout/success?id=o1');
+    expect(created).toBe(1);
+    expect(orders.map((order) => order.billingAddressId)).toEqual([TYPED, TYPED]);
   });
 
   it('tells no figure when the page reopens on other choices, and confirms what it shows', async () => {
