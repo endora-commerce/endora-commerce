@@ -1,7 +1,7 @@
 /**
  * `RegistrationService` answers every tax ID the same way: whatever the tax ID
- * matches, the refusals a registrant can see (the country, the e-mail
- * pre-check, both custom-field groups) are asked in one order before the tax
+ * matches, the refusals a registrant can see (the country, both custom-field
+ * groups, the e-mail pre-check) are asked in one order before the tax
  * ID is looked at, and a tax ID that cannot be registered or joined resolves
  * to an outcome the route tells the registrant by e-mail rather than a 409 or
  * a 429. What the route answers over HTTP is held in
@@ -154,7 +154,7 @@ function harness(options: Options = {}) {
 }
 
 /** What every registration asks before the tax ID is looked at, whatever it matches. */
-const COMMON_PREFIX = ['country', 'email pre-check', 'custom fields:organization', 'custom fields:customer', 'tax ID lookup'];
+const COMMON_PREFIX = ['country', 'custom fields:organization', 'custom fields:customer', 'email pre-check', 'tax ID lookup'];
 
 describe('RegistrationService — one answer for every tax ID', () => {
   it('asks the same validations in the same order before looking at the tax ID, for a free and a taken one', async () => {
@@ -264,6 +264,7 @@ describe('RegistrationService — a wrong check digit is one answer whatever is 
       message: 'Check the tax ID: the last digit does not match.',
       details: { field: 'organization.taxId', problem: 'tax_id_checksum' },
     });
-    expect(h.steps).toEqual(['country', 'email pre-check', 'custom fields:organization', 'custom fields:customer']);
+    // The address is not looked up either: a taken one is refused the same.
+    expect(h.steps).toEqual(['country', 'custom fields:organization', 'custom fields:customer']);
   });
 });

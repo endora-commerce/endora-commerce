@@ -155,9 +155,8 @@ export class LowStockAlertService {
      */
     private readonly catalogProducts: CatalogProductReadPort,
     private readonly settingsService?: SettingsReadPort,
-    /** Channel id used to read inventory settings — typically the
-     *  system default. */
-    private readonly settingsChannelId?: string,
+    /** The channel whose value of `inventory.low_stock_alert_recipient_email` counts: the system default. */
+    private readonly settingsChannel?: () => Promise<string | null>,
     private readonly templateEmail?: InventoryTemplateEmailPort,
     private readonly language: LowStockAlertLanguage = {},
   ) {}
@@ -473,17 +472,26 @@ export class LowStockAlertService {
     );
   }
 
+  /**
+   * The mailbox set in Settings, as the system-default channel has it: an alert is about a product
+   * across every channel. Empty, or not readable, the environment variable.
+   */
   private async resolveRecipient(): Promise<string | null> {
-    if (this.settingsService && this.settingsChannelId) {
+    if (this.settingsService && this.settingsChannel) {
       try {
-        const value = await this.settingsService.get(
-          INVENTORY_SETTING_CODES.LOW_STOCK_ALERT_RECIPIENT_EMAIL,
-          this.settingsChannelId,
-          z.string(),
-        );
-        if (value && value.trim().length > 0) return value.trim();
-      } catch {
-        // fall through
+        const channelId = await this.settingsChannel();
+        if (channelId) {
+          const value = await this.settingsService.get(
+            INVENTORY_SETTING_CODES.LOW_STOCK_ALERT_RECIPIENT_EMAIL,
+            channelId,
+            z.string(),
+          );
+          if (value && value.trim().length > 0) return value.trim();
+        }
+      } catch (error) {
+        console.warn('[inventory] the low-stock alert recipient could not be read from Settings', {
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
     return process.env['INVENTORY_LOW_STOCK_RECIPIENT'] ?? null;
