@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ProductResolvedPrice, ProductType } from './catalog.js';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
+import { lenientQuantity, lenientSingleId, openChoice } from './lenient-query.js';
 import { priceSourceSchema, type PriceSource } from './price-books.js';
 
 /**
@@ -106,7 +107,24 @@ export const upsertDisplayModeOverrideRequestSchema = z.object({
   mode: displayModeSchema.or(z.literal('inherit')),
 });
 
+/** The query of `GET /api/v1/admin/pricing/display-mode-overrides`: without a scope, all of them. */
+export const displayModeOverrideListQuerySchema = z.object({
+  scope: openChoice(['organization', 'category', 'product']),
+});
+export type DisplayModeOverrideListQuery = z.infer<typeof displayModeOverrideListQuerySchema>;
+
 // --- Resolved price (storefront/cart consumer) ------------------------------
+
+/**
+ * The query of `GET /api/v1/storefront/products/:id/resolved-price`. Without a currency the channel's own
+ * counts; a product has no price in a currency nobody knows.
+ */
+export const resolvedPriceQuerySchema = z.object({
+  quantity: lenientQuantity(),
+  currency: z.string().optional().describe('An ISO 4217 currency code, in either case.'),
+  variantId: lenientSingleId(),
+});
+export type ResolvedPriceQuery = z.infer<typeof resolvedPriceQuerySchema>;
 
 /** A price as the resolver answers it: the amount as a decimal string, never a float. */
 const RESOLVED_MONEY = z.object({ amount: DECIMAL_STRING, currency: CURRENCY });
