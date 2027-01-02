@@ -186,7 +186,8 @@ export interface TranslateOptions {
   /**
    * `false`: a text the asked language has no wording for, shipped or overridden, answers the
    * `moduleId.key` placeholder instead of the English one (issue #2520). For a caller that asks
-   * whether a language has the text; the answer is not counted as a missing translation.
+   * whether a language has the text; the answer is not counted as a missing translation. Read by
+   * `translate` only: `translatePlural` and `translateRich` ignore it.
    */
   readonly englishFallback?: boolean;
 }

@@ -13,7 +13,7 @@ import { formatQuoteDate, quoteTextsOf, type QuoteDocumentPrepared } from './blo
 import { QUOTE_LAYOUT_TEXTS, quoteRequestBuiltInLayout, quoteRequestBuiltInLayoutIn } from './built-in-layout.js';
 import { createQuoteLinesCollection, quoteSummary } from './quote-lines.js';
 import { sampleQuoteRequestData } from './sample.js';
-import { hasQuoteDocumentTextsIn, quoteDocumentTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
+import { missingQuoteDocumentTextsIn, quoteDocumentTextsIn, type QuoteDocumentTranslate } from './texts-in.js';
 
 /**
  * The *Quote request* document type (`specs/153-quote-request-pdf-template/`,
@@ -97,9 +97,11 @@ export function createQuoteRequestDocumentType(
     },
     defaultContent: quoteRequestBuiltInLayout,
     async builtInContentIn(language, { salesChannelId }) {
-      if (!(await hasQuoteDocumentTextsIn(deps.translate, language, QUOTE_LAYOUT_TEXTS, salesChannelId))) return null;
+      if ((await missingQuoteDocumentTextsIn(deps.translate, language, QUOTE_LAYOUT_TEXTS, salesChannelId)) > 0) return null;
       return quoteRequestBuiltInLayoutIn(language, await quoteDocumentTextsIn(deps.translate, language, { channel: salesChannelId }));
     },
+    missingBuiltInTextsIn: (language, { salesChannelId }) =>
+      missingQuoteDocumentTextsIn(deps.translate, language, QUOTE_LAYOUT_TEXTS, salesChannelId),
     pageDefaults: {
       pageSize: 'A4',
       orientation: 'portrait',

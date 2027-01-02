@@ -44,14 +44,15 @@ const resolve = (rows: TemplateRow[], input: { channel: string | null; language?
   const resolver = new TemplateResolver(r);
   return {
     r,
+    // Every layout in order, the built-in one last, as the renderer goes through them.
     result: resolver.resolve({
       documentType: TYPE,
       salesChannelId: input.channel,
       language: input.language ?? 'en-US',
       selection: input.selection ?? 'default_only',
-      builtIn,
+      builtIn: async () => builtIn,
       ...(input.templateId ? { templateId: input.templateId } : {}),
-    }),
+    }).then(async (out) => ({ ...out, candidates: [...out.candidates, ...[await out.builtIn()].filter((last) => last !== null)] })),
   };
 };
 const markers = (candidates: readonly { tree: unknown }[]) =>

@@ -28,6 +28,7 @@ import {
   setDefaultTemplate,
   type SalesChannelChoice,
 } from '../api.js';
+import { IncompleteLanguagesNotice } from '../components/IncompleteLanguagesNotice.js';
 import { NewTemplateDialog, type NewTemplateValues } from '../components/NewTemplateDialog.js';
 import { PdfPreviewDialog, usePdfPreview } from '../components/PdfPreviewDialog.js';
 
@@ -207,7 +208,11 @@ export function DocumentTemplatesPage(): ReactNode {
         const previewLanguage = Object.keys(detail.builtInContent.languages)[0] ?? 'en-US';
         const blob = await previewDocument(type.code, previewLanguage, detail.builtInContent.languages[previewLanguage]);
         status.clear();
-        pdf.show(blob, t('editor.previewTitle', { name: `${t('page.builtIn')} — ${typeLabel(type)}` }));
+        pdf.show(
+          blob,
+          t('editor.previewTitle', { name: `${t('page.builtIn')} — ${typeLabel(type)}` }),
+          detail.incompleteLanguages?.length ? <IncompleteLanguagesNotice languages={detail.incompleteLanguages} moduleId={type.moduleId} /> : undefined,
+        );
       } catch {
         status.clear();
         setActionError(t('editor.previewError'));

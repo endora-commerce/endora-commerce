@@ -102,4 +102,12 @@ describe('the comparison PDF’s built-in layout, worded by the bundle', () => {
       layoutTextsIn(async () => Promise.reject(new ModuleDisabledError('_i18n')), 'pl-PL'),
     ).rejects.toBeInstanceOf(ModuleDisabledError);
   });
+
+  it('counts the labels a language lacks (#4011)', async () => {
+    const missing = (language: string, overrides: Record<string, string>) =>
+      createComparisonDocumentType({ translate: bundleTranslate(overrides) }).missingBuiltInTextsIn!(language, { salesChannelId: null });
+    expect(await missing('de', GERMAN)).toBe(0);
+    expect(await missing('de', Object.fromEntries(Object.entries(GERMAN).slice(2)))).toBe(2);
+    expect(await missing('pl', {})).toBe(0);
+  });
 });

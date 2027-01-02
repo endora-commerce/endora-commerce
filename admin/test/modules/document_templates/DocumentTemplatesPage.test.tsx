@@ -55,9 +55,9 @@ function renderPage(permissions: string[] = ['*'], path = '/document-templates')
 const section = (code: string): HTMLElement => screen.getByTestId(`document-type-${code}`);
 
 /** Opens a row's action menu; Radix opens on pointer-down. */
-async function openRowMenu(name: string, within_: HTMLElement | null = null): Promise<HTMLElement> {
+async function openRowMenu(name: string, root: HTMLElement | null = null): Promise<HTMLElement> {
   const label = `Actions for ${name}`;
-  const trigger = within_ ? within(within_).getByRole('button', { name: label }) : await screen.findByRole('button', { name: label });
+  const trigger = root ? within(root).getByRole('button', { name: label }) : await screen.findByRole('button', { name: label });
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
   return screen.findByRole('menu');
 }
@@ -185,6 +185,44 @@ describe('DocumentTemplatesPage (spec 152, issue #1535)', () => {
     expect(within(dialog).getByRole('link', { name: 'editor.previewOpen' }).getAttribute('href')).toBe('blob:x');
     expect(open).not.toHaveBeenCalled();
     open.mockRestore();
+  });
+
+  const openBuiltInPreview = async (incompleteLanguages: unknown, permissions?: string[]): Promise<HTMLElement> => {
+    api.getDocumentType.mockResolvedValue({
+      builtInContent: { schemaVersion: 1, languages: { 'en-US': { root: { props: {} }, content: [] } } },
+      incompleteLanguages,
+    });
+    api.previewDocument.mockResolvedValue(new Blob(['%PDF-']));
+    (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => 'blob:x';
+    (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => undefined;
+    renderPage(permissions);
+    await waitFor(() => expect(section('invoices.invoice')).toBeTruthy());
+    const menu = await openRowMenu('page.builtIn (documentTypes.invoice.label)', section('invoices.invoice'));
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'editor.preview' }));
+    return screen.findByRole('dialog');
+  };
+
+  it('names the languages the built-in layout lacks texts in, with the way to Translations (#4011)', async () => {
+    const dialog = await openBuiltInPreview([{ language: 'de', missingTexts: 3 }, { language: 'es', missingTexts: 12 }]);
+    expect(within(dialog).getByText('editor.incompleteLanguages')).toBeTruthy();
+    expect(within(dialog).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['German: 3 missing', 'Spanish: 12 missing']);
+    expect(within(dialog).getByRole('link', { name: 'German: 3 missing' }).getAttribute('href')).toBe(
+      '/settings/translations?language=de&filter=missing&namespace=invoices',
+    );
+    // The notice alone: axe cannot enter the PDF's frame in jsdom.
+    await expectNoAxeViolations(within(dialog).getByText('editor.incompleteLanguages').parentElement!);
+  });
+
+  it('offers no link to an administrator who cannot open Translations (#4011)', async () => {
+    const dialog = await openBuiltInPreview([{ language: 'de', missingTexts: 3 }], ['document_templates:read']);
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(dialog).queryByRole('link', { name: 'German: 3 missing' })).toBeNull();
+    expect(within(dialog).queryByText('editor.incompleteLanguagesOpen')).toBeNull();
+  });
+
+  it('says nothing while every language is complete (#4011)', async () => {
+    const dialog = await openBuiltInPreview([]);
+    expect(within(dialog).queryByText('editor.incompleteLanguages')).toBeNull();
   });
 
   it('says what to do when no document type is available', async () => {

@@ -3,10 +3,11 @@ import {
   ITEMS_TABLE_BLOCK_NAME,
   documentTemplateTreeSchema,
   itemsTablePropsSchema,
+  type DocumentIncompleteLanguage,
   type DocumentTemplateContent,
   type DocumentTypeRegistration,
 } from '@endora-commerce/contracts';
-import { messageLanguageOf, rethrowIfModuleDisabled, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
+import { enabledTranslationLanguages, messageLanguageOf, rethrowIfModuleDisabled, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the registry holds types of different data shapes.
 type AnyRegistration = DocumentTypeRegistration<any, any>;
@@ -70,4 +71,24 @@ export async function builtInContentOfChannel(
   const channels = all.filter((channel) => (salesChannelId === null ? channel.active : channel.id === salesChannelId));
   const languages = new Set([...delivered, ...channels.flatMap((channel) => channel.languages)]);
   return builtInContentFor(registration, [...languages], salesChannelId);
+}
+
+/**
+ * The switched-on translation languages the built-in layout lacks texts in, counted in the wording for
+ * all channels, as the preview prints (issue #4011). A language that cannot be counted is not named.
+ */
+export async function incompleteLanguagesOf(registration: AnyRegistration): Promise<DocumentIncompleteLanguage[]> {
+  if (!registration.missingBuiltInTextsIn) return [];
+  const allowed = registration.languages && new Set(registration.languages.map((tag) => tag.split('-')[0]?.toLowerCase()));
+  const incomplete: DocumentIncompleteLanguage[] = [];
+  for (const language of enabledTranslationLanguages()) {
+    if (allowed && !allowed.has(language)) continue;
+    try {
+      const missingTexts = await registration.missingBuiltInTextsIn(language, { salesChannelId: null });
+      if (missingTexts > 0) incomplete.push({ language, missingTexts });
+    } catch (error) {
+      rethrowIfModuleDisabled(error);
+    }
+  }
+  return incomplete;
 }

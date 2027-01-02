@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
+import { cn } from '@endora-commerce/admin-kit/lib';
 import { Button } from '@endora-commerce/admin-kit/ui';
 import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 
@@ -16,13 +17,15 @@ import { useTranslation } from '@endora-commerce/admin-kit/i18n';
 export interface PdfPreview {
   readonly url: string;
   readonly title: string;
+  /** Said above the document, e.g. what it does not show. */
+  readonly notice?: ReactNode;
 }
 
 export interface PdfPreviewState {
   /** The preview on screen, or `null`. */
   readonly preview: PdfPreview | null;
   /** Shows `blob` under `title`, replacing any preview already open. */
-  readonly show: (blob: Blob, title: string) => void;
+  readonly show: (blob: Blob, title: string, notice?: ReactNode) => void;
   /** Closes the preview and releases its object URL. */
   readonly close: () => void;
 }
@@ -38,11 +41,11 @@ export function usePdfPreview(): PdfPreviewState {
   }, []);
 
   const show = useCallback(
-    (blob: Blob, title: string): void => {
+    (blob: Blob, title: string, notice?: ReactNode): void => {
       release();
       const url = URL.createObjectURL(blob);
       current.current = url;
-      setPreview({ url, title });
+      setPreview({ url, title, notice });
     },
     [release],
   );
@@ -83,7 +86,8 @@ export function PdfPreviewDialog({ preview, onClose }: PdfPreviewDialogProps): R
         </>
       }
     >
-      <iframe title={preview.title} src={preview.url} className="h-[70vh] w-full rounded-md border" />
+      {preview.notice}
+      <iframe title={preview.title} src={preview.url} className={cn('w-full rounded-md border', preview.notice ? 'h-[50vh]' : 'h-[70vh]')} />
     </ModalDialog>
   );
 }

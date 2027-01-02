@@ -114,24 +114,25 @@ function builtInLayoutTexts(language: string): LayoutTexts {
 }
 
 /**
- * Whether this module has every label of the layout in `language`, shipped or overridden. One that is
+ * How many labels of the layout this module has no wording for in `language`, shipped or overridden. One that is
  * missing leaves the document in the delivered English, its dates and numbers included: labels in two
  * languages on one document are worse than a document in English. English and Polish are delivered.
  */
-export async function hasLayoutTextsIn(
+export async function missingLayoutTextsIn(
   translate: SampleTranslate | undefined,
   language: string,
   salesChannelId: string | null,
-): Promise<boolean> {
+): Promise<number> {
   const bundleLanguage = messageLanguageOf(language);
-  if (bundleLanguage === 'en' || bundleLanguage === 'pl') return true;
-  if (!translate) return false;
+  if (bundleLanguage === 'en' || bundleLanguage === 'pl') return 0;
   const keys = [...Object.keys(BUILT_IN_TEXTS['en-US']).map((field) => `documentLayout.${field}`), 'pdf.price.net', 'pdf.price.gross'];
+  if (!translate) return keys.length;
+  let missing = 0;
   for (const key of keys) {
     const text = await translate(key, bundleLanguage, undefined, { channel: salesChannelId, englishFallback: false });
-    if (!text.trim() || text === key || text === `comparisons.${key}`) return false;
+    if (!text.trim() || text === key || text === `comparisons.${key}`) missing += 1;
   }
-  return true;
+  return missing;
 }
 
 /** The layout's texts in `language` from this module's bundle; the map's for a key it cannot give. */

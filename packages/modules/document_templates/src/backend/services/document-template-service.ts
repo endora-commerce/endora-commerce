@@ -36,7 +36,7 @@ import {
   setDefaultCommand,
 } from '../commands/document-template-commands.js';
 import { DocumentTemplate } from '../entities/document-template.entity.js';
-import { builtInContentOfChannel } from './built-in-content.js';
+import { builtInContentOfChannel, incompleteLanguagesOf } from './built-in-content.js';
 import type { DocumentTypeRegistry } from '../registry/document-type-registry.js';
 import type { DocumentRenderer } from '../rendering/document-renderer.js';
 import { numberItems, withSampleValues } from '../rendering/items-table.js';
@@ -167,6 +167,7 @@ export class DocumentTemplateService {
       variables,
       sample,
       builtInContent,
+      incompleteLanguages: await incompleteLanguagesOf(registration),
       pageDefaults: { ...GENERIC_DOCUMENT_PAGE_DEFAULTS, ...pageDefaults },
       collections,
     };

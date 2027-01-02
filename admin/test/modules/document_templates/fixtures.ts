@@ -70,6 +70,7 @@ export function typeDetail(over: Partial<DocumentTypeDetail> = {}): DocumentType
       { key: 'page', labelKey: 'variables.page', ownerModule: 'document_templates', scope: 'headerFooter' },
     ],
     sample: { view: { displayMode: 'all', products: [], comparableAttributes: [], pricedFor: 'channel' }, shareUrl: null, generatedAt: '2026-10-17T10:00:00.000Z' },
+    incompleteLanguages: [],
     builtInContent: { schemaVersion: 1, languages: { 'en-US': tree([]) } },
     pageDefaults: { pageSize: 'A4', orientation: 'auto' },
     collections: [],
@@ -130,11 +131,14 @@ export const KEYS = [
   // Issues #1532 and #1535 (UX audit CONTENT-12, CONTENT-18).
   'page.emptyTitle', 'page.column.scope', 'page.defaultSet', 'page.defaultCleared', 'page.deleted',
   'dialog.documentType', 'editor.previewTitle', 'editor.previewOpen',
+  // Issue #4011.
+  'editor.incompleteLanguages', 'editor.incompleteLanguagesOpen',
 ];
 
 const documentTemplates = passthroughBundle('document_templates', KEYS);
 // The row menu's name carries the row's name, so each row's trigger is told apart.
 documentTemplates['document_templates']!['page.rowActions'] = 'Actions for {name}';
+documentTemplates['document_templates']!['editor.incompleteLanguage'] = '{language}: {count} missing';
 
 export const BUNDLE = {
   ...documentTemplates,

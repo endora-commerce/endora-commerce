@@ -23,8 +23,10 @@ import { registerModule } from '../index.js';
 const bundle = (language: 'en' | 'pl'): Record<string, string> =>
   JSON.parse(readFileSync(new URL(`../../../i18n/${language}.json`, import.meta.url), 'utf8')) as Record<string, string>;
 
-const translate: InvoicesTranslate = async (key, language, params) =>
-  fillPlaceholders(bundle(language === 'pl' ? 'pl' : 'en')[key] ?? `invoices.${key}`, params);
+const translate: InvoicesTranslate = async (key, language, params, options) =>
+  options?.englishFallback === false && language !== 'pl' && language !== 'en'
+    ? `invoices.${key}`
+    : fillPlaceholders(bundle(language === 'pl' ? 'pl' : 'en')[key] ?? `invoices.${key}`, params);
 
 const ORDER_ID = 'order-1';
 
@@ -416,9 +418,9 @@ describe('CorrectiveInvoiceProvider — the reason a returned line names (issue 
     ...extra,
   });
 
-  async function nameOf(input: CorrectiveInvoiceInput, language: 'pl' | 'en' = 'pl'): Promise<string> {
+  async function nameOf(input: CorrectiveInvoiceInput, language: 'pl' | 'en' = 'pl', resolve = translate): Promise<string> {
     const store = fakeStore();
-    const { p } = provider(store, language);
+    const { p } = provider(store, language, resolve);
     const result = await p.createCorrection(input);
     return linesOf(store, (result as { invoiceId: string }).invoiceId)[0]!.name as string;
   }
@@ -438,8 +440,11 @@ describe('CorrectiveInvoiceProvider — the reason a returned line names (issue 
     expect(await nameOf(withFee, 'en')).toBe(
       'Returned goods (return RMA-2026-0002 of 2026-12-11; 2.00 PLN gross withheld: return-related fee): Bolt',
     );
-    // Issue #2520 — a language without texts of its own reads the English sentence, with its own decimal mark.
-    expect(await nameOf(withFee, 'de' as 'en')).toContain('; 2,00 PLN gross withheld');
+    // Issue #2520 — a language without the text reads the English sentence, with the English decimal mark.
+    expect(await nameOf(withFee, 'de' as 'en')).toContain('; 2.00 PLN gross withheld');
+    const german: InvoicesTranslate = async (key, language, params, options) =>
+      key === 'lines.returnedGoodsFee' ? fillPlaceholders('{amount} {currency} einbehalten: {product}', params) : translate(key, language, params, options);
+    expect(await nameOf(withFee, 'de' as 'en', german)).toContain('2,00 PLN einbehalten');
   });
 
   it('names the complaints a line returned in full folds in, with the day each was agreed', async () => {

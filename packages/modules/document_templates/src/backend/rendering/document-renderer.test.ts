@@ -650,6 +650,15 @@ describe('DocumentRenderer — the built-in layout in the document’s language'
     expect(texts(built.definition)).toEqual([`de-DE at ${A}|Real|-|calm`]);
   });
 
+  it('does not read its wording when a stored template or the canvas is printed', async () => {
+    const { builtInContentIn, registration } = worded();
+    const { renderer } = setup({ registration, rows: [row('t1', tree([node('acme.Body', { text: 'stored' })]))] });
+    expect(texts((await renderer.buildDefinition(input({ language: 'de-DE' }))).definition)).toEqual(['stored|Real|-|calm']);
+    const canvas = input({ language: 'de-DE', tree: tree([node('acme.Body', { text: 'canvas' })]) });
+    expect(texts((await renderer.buildDefinition(canvas)).definition)).toEqual(['canvas|Real|-|calm']);
+    expect(builtInContentIn).not.toHaveBeenCalled();
+  });
+
   it('prints the delivered layout for a language that is not switched on, or that the type does not offer', async () => {
     const off = worded();
     const first = await setup({ registration: off.registration }).renderer.buildDefinition(input({ language: 'fr-FR' }));
