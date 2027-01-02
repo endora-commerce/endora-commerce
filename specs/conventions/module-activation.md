@@ -242,7 +242,7 @@ live, or deleted and still restorable, is never handed over. Nor is one that has
 unless the pass declares `erasesAccountsWithoutRecord: true`: nothing in the product deletes an
 account's row, so a missing one means an import or a partial restore, and an erasure cannot be undone.
 Declare it only where the rows mean nothing without the account; `customer_accounts` is then asked for
-that very id, and an error leaves it for the next run. A failure of one account or one pass is logged and the others go on. What the module owes:
+that very id, and an error leaves it for the next run. A failure of one account or one pass is logged, by its code and never by its text, which can quote an address, and the others go on. What the module owes:
 
 - `accounts` offers **every** account whose data the module still holds, not only those it was told
   about, and `erase` is safe to repeat. It pages in the query, by the account's id or by a cursor of its
