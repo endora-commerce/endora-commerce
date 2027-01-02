@@ -197,7 +197,24 @@ export interface AdminNotificationRecordPort<EM = unknown> {
    * subject, on the caller's `em` and transaction: a text that was removed elsewhere must not stay
    * readable here. Archived entries are taken too, because they are kept. Who the entries are for,
    * whether they were read, their date and their link stay. Answers how many changed; a repeat
-   * answers 0.
+   * answers 0. The replacement also checks that the account is anonymised.
+   *
+   * @deprecated since 0.119.0; use {@link AdminNotificationErasurePort} instead.
    */
   rewordBySubjectWithin(em: EM, input: RewordAdminNotificationsBySubjectInput): Promise<number>;
+}
+
+/**
+ * Container name: `adminNotificationErasurePort`. Owner: `admin_notifications`.
+ *
+ * Issue #3915 — what a module's erasure pass asks of the bell: put a neutral sentence in place of
+ * one that names something about an anonymised customer, in the entries the calling module wrote,
+ * as `AdminNotificationRecordPort.rewordBySubjectWithin` does.
+ *
+ * Which module calls is the platform's to say (`erasureCaller()`), and so is that the account is to be
+ * erased: it answers only within an erasure pass, and reaches no entry that another module wrote. It
+ * sends nothing and deletes nothing; idempotent. On the caller's `em` and transaction.
+ */
+export interface AdminNotificationErasurePort<EM = unknown> {
+  rewordForAccountWithin(em: EM, input: Omit<RewordAdminNotificationsBySubjectInput, 'sourceModuleId'>): Promise<number>;
 }

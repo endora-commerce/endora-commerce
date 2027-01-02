@@ -279,14 +279,14 @@ export class PaymentRefundLedger implements RefundLedger {
     };
   }
 
-  /** The next page of the keys that still have a stated reason (issue #3915), in the order of the `C` collation. */
-  async listStated({ after, limit }: { readonly after: string | null; readonly limit: number }): Promise<readonly string[]> {
+  /** Which of these keys still have a stated reason (issue #3915). */
+  async keysWithReasons(idempotencyKeys: readonly string[]): Promise<readonly string[]> {
+    if (idempotencyKeys.length === 0) return [];
     const rows = await this.emFactory().execute<Array<{ key: string }>>(
       `select "idempotency_key" as "key" from "payment_refund_records"
-        where "result" -> 'providerDetails' -> 'statement' ->> 'reason' is not null
-          and "idempotency_key" collate "C" > ?
-        order by "idempotency_key" collate "C" limit ?`,
-      [after ?? '', limit],
+        where "idempotency_key" in (${idempotencyKeys.map(() => '?').join(', ')})
+          and "result" -> 'providerDetails' -> 'statement' ->> 'reason' is not null`,
+      [...idempotencyKeys],
     );
     return rows.map((row) => row.key);
   }

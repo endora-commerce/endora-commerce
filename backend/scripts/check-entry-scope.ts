@@ -70,9 +70,11 @@ export const NO_SCOPE_NEEDED: Readonly<Record<string, string>> = {
 
   'packages/modules/analytics/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
   'packages/modules/comparisons/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
+  'packages/modules/crm/src/backend/workers/opportunity-text-erasure-worker.ts:startOpportunityTextErasure:new Worker': ONLY_AN_ERASURE_PASS,
   'packages/modules/inventory/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
   'packages/modules/mfa/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
   'packages/modules/pwa/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
+  'packages/modules/quote_requests/src/backend/workers/customer-text-erasure-worker.ts:startCustomerTextErasure:new Worker': ONLY_AN_ERASURE_PASS,
   'packages/modules/shopping_lists/src/backend/workers/customer-erasure-worker.ts:startCustomerErasure:new Worker': ONLY_AN_ERASURE_PASS,
 
   'packages/modules/search/src/backend/services/search-index-sync.ts:defaultHeartbeat:setInterval':

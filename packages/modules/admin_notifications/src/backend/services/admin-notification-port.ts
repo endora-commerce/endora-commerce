@@ -1,8 +1,10 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
+  AdminNotificationErasurePort,
   AdminNotificationRecord,
   AdminNotificationRecordPort,
 } from '@endora-commerce/contracts';
+import { erasureCaller } from '@endora-commerce/platform/kernel';
 import type { AdminNotification } from '../entities/admin-notification.entity.js';
 import type { AdminNotificationService } from './admin-notification-service.js';
 
@@ -40,6 +42,20 @@ export function createAdminNotificationRecordPort(
     },
     rewordBySubjectWithin(em, input) {
       return getService().rewordBySubjectWithin(em, input);
+    },
+  };
+}
+
+/** Issue #3915 — what the erasure passes of other modules may ask of the bell. */
+export function createAdminNotificationErasurePort(
+  getService: () => Pick<AdminNotificationService, 'rewordBySubjectWithin'>,
+  caller: typeof erasureCaller = erasureCaller,
+): AdminNotificationErasurePort<EntityManager> {
+  return {
+    async rewordForAccountWithin(em, input) {
+      const sourceModuleId = caller()?.moduleId;
+      if (sourceModuleId === undefined) throw new Error('[admin_notifications] entries are reworded here only within an erasure pass.');
+      return getService().rewordBySubjectWithin(em, { ...input, sourceModuleId });
     },
   };
 }

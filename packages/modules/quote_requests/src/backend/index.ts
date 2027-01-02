@@ -84,7 +84,7 @@ import {
 import { adminRoleLabel, type AdminContext } from './services/rfq-admin-service.js';
 import { NegotiationPolicyService } from './services/negotiation-policy-service.js';
 import { QUOTE_REQUEST_ERASE_CUSTOMER_TEXTS_ACTION } from './commands/erase-customer-texts.command.js';
-import { CustomerTextErasureService } from './services/customer-text-erasure-service.js';
+import { CUSTOMER_TEXT_ERASURE_REASON, CustomerTextErasureService } from './services/customer-text-erasure-service.js';
 import { startCustomerTextErasure } from './workers/customer-text-erasure-worker.js';
 import { startRfqExpirySweep } from './workers/rfq-expiry-sweep-worker.js';
 import { startRfqNotificationDelivery } from './workers/rfq-notification-delivery-worker.js';
@@ -856,7 +856,8 @@ export function registerModule(ctx: ModuleContext): void {
   /**
    * The texts an anonymised customer wrote (issue #3914). The grant is closed over here and never
    * registered: the bus runs the erasure only with it (`specs/189-command-middleware/` D-296.13).
-   * The subscriber stops with the module; the daily pass finds what it missed.
+   * The subscriber stops with the module; the daily pass finds what it missed, and the platform
+   * runs it while the module is off (issue #3915).
    */
   const erasure = ctx.erasureGrant(QUOTE_REQUEST_ERASE_CUSTOMER_TEXTS_ACTION);
   ctx.di.register({
@@ -866,13 +867,19 @@ export function registerModule(ctx: ModuleContext): void {
           new CustomerTextErasureService({
             emFactory,
             commandBus,
-            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
             auditRedaction: auditRedactionService,
             erasure,
-            log: ctx.log,
           }),
       )
       .singleton(),
+  });
+  const textErasure = (): CustomerTextErasureService => ctx.cradle<QuoteRequestsCradle>().quoteRequestCustomerTextErasure;
+  const textErasurePass = ctx.erasurePass({
+    id: 'customer-texts',
+    scopeReason: CUSTOMER_TEXT_ERASURE_REASON,
+    hasWork: () => textErasure().hasWork(),
+    accounts: (page) => textErasure().accounts(page),
+    erase: (customerAccountId) => textErasure().erase(customerAccountId),
   });
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
     const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;
@@ -1102,8 +1109,7 @@ export function registerModule(ctx: ModuleContext): void {
     await startCustomerTextErasure({
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
-      erasure: cradle.quoteRequestCustomerTextErasure,
-      log: ctx.log,
+      pass: textErasurePass,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),
       onClose: (close) => {
         app.addHook('onClose', close);

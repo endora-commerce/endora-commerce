@@ -234,7 +234,7 @@ export const manifest = defineModuleManifest({
   /** Issue #3419 — why an operator stated the outcome of a refund, cleared with the customer's data. */
   erasureActions: ['payment.erase_refund_statement_reason'],
   // Issue #3915 — what the erasure passes of other modules may call, also while this module is off.
-  erasurePorts: { grants: { paymentStatementReasonErasurePort: { reads: ['listStated'], erases: ['eraseForAccount'] } } },
+  erasurePorts: { grants: { paymentStatementReasonErasurePort: { reads: ['withReasons'], erases: ['eraseForAccount'] } } },
   docs: { dir: 'docs' },
   // Feature 047 — admin-editable transactional email owned by this module.
   transactionalEmails: [

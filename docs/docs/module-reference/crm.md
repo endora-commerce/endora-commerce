@@ -43,7 +43,7 @@ An operator switches this module on and off on **/platform/modules**. The choice
 | `sales_channels` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `settings` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
 | `transactional_emails` | yes | installs and migrates after it, and an operator cannot switch it off underneath this module |
-| `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — CRM tells nobody about assignments, messages and stalled opportunities (never replayed), and event names stay in sent reminders after an anonymisation until it is back; the rest works |
+| `admin_notifications` | no | degrades-without `adminNotificationRecordPort` — CRM tells nobody about assignments, messages and stalled opportunities (never replayed); the rest works |
 | `admin_search` | no | contributes-to `adminSearchProviderRegistry` |
 | `analytics` | no | degrades-without `reportingTimeZonePort` — CRM analytics, the overdue mark and the date filters of the opportunity list and board count days in UTC instead of the reporting time zone. |
 | `projects` | no | degrades-without `projectCommandPort` — A quote's Opportunity is not added to the quote's Project, nor removed from it. |

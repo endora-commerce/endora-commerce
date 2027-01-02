@@ -128,10 +128,21 @@ export class NewsletterAccountLinkService {
    * them was refused, in the system scope the caller entered.
    */
   async releaseHeldByAnother(customerAccountId: string): Promise<ReadonlySet<string>> {
+    const held = await this.#heldOf(customerAccountId);
+    for (const email of held.values()) await this.linkAddress(email);
+    return new Set(held.keys());
+  }
+
+  /** The same without giving them: while the newsletter is off they stay as they are, and its own pass links them later. */
+  async keepHeldByAnother(customerAccountId: string): Promise<ReadonlySet<string>> {
+    return new Set((await this.#heldOf(customerAccountId)).keys());
+  }
+
+  /** The addresses of an account's subscribers that another account holds, by the subscriber's id. */
+  async #heldOf(customerAccountId: string): Promise<ReadonlyMap<string, string>> {
     const owned = await this.deps.emFactory().find(NewsletterSubscriber, { customerAccountId }, { fields: ['id', 'email'], disableIdentityMap: true });
     const held = await this.heldByAnother(customerAccountId, owned);
-    for (const { id, email } of owned) if (held.has(id)) await this.linkAddress(email);
-    return held;
+    return new Map(owned.filter((row) => held.has(row.id)).map((row) => [row.id, row.email]));
   }
 
   /**

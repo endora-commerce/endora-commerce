@@ -835,6 +835,8 @@ export const manifest = defineModuleManifest({
   // read as an omission rather than a decision. The order is the transaction
   // the platform exists to record: without it there is nothing to price, ship,
   // invoice or audit, so its absence is not a capability a client declines.
+  // Issue #3915 — what an erasure pass of another module may ask, also while this one is off.
+  erasurePorts: { grants: { orderReadPort: { reads: ['findByIds'] } } },
   activation: {
     nonDeactivatable: true,
     reason: 'The order is the transaction this platform exists to record.',

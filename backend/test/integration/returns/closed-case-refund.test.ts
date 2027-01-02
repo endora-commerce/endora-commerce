@@ -1,7 +1,13 @@
 import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { returnCaseOrderLockKey } from '@endora-commerce/contracts';
-import type { ClosedCaseRefund, PaymentRefundInput, PaymentRefundPort, PaymentRefundResult } from '@endora-commerce/contracts';
+import type {
+  ClosedCaseRefund,
+  PaymentRefundInput,
+  PaymentRefundPort,
+  PaymentRefundResult,
+  PaymentStatementReasonErasurePort,
+} from '@endora-commerce/contracts';
 import { setupBackendServer, teardownBackendServer, type BackendServerHandle } from '../../helpers/test-server.js';
 import { Order, Payment } from '../../helpers/package-entities.js';
 import { gatewayRefundRegistryOf } from '../../helpers/package-singletons.js';
@@ -10,6 +16,7 @@ import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
 import { runWithoutTenantContext } from '../../../src/tenancy/tenant-context.js';
 import { REGISTERED_MANIFESTS } from '../../../src/lifecycle/registered-manifests.js';
 import { registryCache } from '../../../src/kernel/lifecycle/registry-cache.js';
+import type { ReturnErasureService } from '../../../../packages/modules/returns/src/backend/services/return-erasure-service.js';
 import type { ReturnsMaintenanceJobDeps } from '../../../../packages/modules/returns/src/backend/workers/returns-maintenance-worker.js';
 import { ADMIN_COOKIE, CUSTOMER_COOKIE, anyReasonId, resetReturnGraph, seedReturnableOrder, shopToday } from './helpers.js';
 
@@ -374,5 +381,37 @@ describe('returns — the unconfirmed refund of a case that has ended (#3419)', 
     expect(await recordOf(erased.id)).not.toContain(REASON);
     expect(await recordOf(unerased.id)).toContain(REASON);
     expect(await sql('select personal_data_erased_at as at from return_cases where id = ?', [unerased.id])).toEqual([{ at: null }]);
+  });
+
+  it('asks about the erased cases only, clears one without an order too, and offers a cleared one no more', async () => {
+    const [erased, kept] = [await statedCase(), await statedCase()];
+    await anonymise(erased.customerAccountId);
+    await sql(`update return_cases set order_id = null, kind = 'complaint', purchase_date = current_date, personal_data_erased_at = now() where id = ?`, [erased.id]);
+    const returns = h.container.resolve<ReturnErasureService>('returnsErasureService');
+    const payments = h.container.resolve<PaymentStatementReasonErasurePort>('paymentStatementReasonErasurePort');
+    const offered = () => withSystemScope('closed case test: what the pass offers', async () => {
+      const asked: string[] = [];
+      const accounts: string[] = [];
+      for (let after: string | null = null; ; ) {
+        const page = await returns.accountsWithStatedReasons({ after, limit: 2 }, {
+          withReasons: async (keys) => {
+            asked.push(...keys);
+            return payments.withReasons(keys);
+          },
+        });
+        accounts.push(...page.accounts);
+        if (page.next === null) return { asked, accounts };
+        after = page.next;
+      }
+    });
+    const before = await offered();
+    expect(before.accounts).toContain(erased.customerAccountId);
+    expect(before.asked).toContain(erased.id);
+    expect(before.asked).not.toContain(kept.id);
+
+    await pass();
+    expect(await recordOf(erased.id)).not.toContain(REASON);
+    expect(await recordOf(kept.id)).toContain(REASON);
+    expect((await offered()).accounts).not.toContain(erased.customerAccountId);
   });
 });

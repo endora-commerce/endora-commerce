@@ -26,7 +26,9 @@ export class CrmOpportunityStatusHistory {
     | 'causeOrderId'
     | 'causeQuoteRequestId'
     | 'causeTrigger'
-    | 'reason';
+    | 'reason'
+    | 'reasonAuthorAccountId'
+    | 'reasonAuthorChecked';
 
   @PrimaryKey({ type: 'uuid' })
   id: string = randomUUID();
@@ -68,4 +70,14 @@ export class CrmOpportunityStatusHistory {
 
   @Property({ type: 'text', nullable: true })
   reason?: string | null;
+
+  /**
+   * The customer whose words `reason` is, by value, until they are erased (issue #3915). Who gave it
+   * is on the quote; the erasure asks once and keeps the answer: `reasonAuthorChecked`.
+   */
+  @Property({ type: 'uuid', nullable: true })
+  reasonAuthorAccountId?: string | null;
+
+  @Property({ type: 'boolean', default: false })
+  reasonAuthorChecked: boolean = false;
 }

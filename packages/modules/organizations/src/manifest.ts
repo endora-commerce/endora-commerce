@@ -581,6 +581,13 @@ export const manifest = defineModuleManifest({
   // Without it, switching `organizations` off would break a module the operator
   // was promised could not be broken.
   demo,
+  // Issue #3915 — what an erasure pass of another module may ask, also while this one is off.
+  erasurePorts: {
+    grants: {
+      organizationDetailsPort: { reads: ['findByIds'] },
+      personalOrganizationCheckPort: { reads: ['isPersonalWithin'] },
+    },
+  },
   activation: {
     nonDeactivatable: true,
     reason:

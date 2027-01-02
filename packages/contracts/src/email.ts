@@ -138,7 +138,8 @@ export interface EmailDeliveryAnonymizationPort {
  *
  * `email` checks for itself and refuses an account that is not anonymised, or
  * has no record. An address that another live account has stays: its records are
- * that person's, and the answer is 0. No e-mail, no job, no event; idempotent.
+ * that person's, and the answer is 0. That the address is one this customer gave, and the records in `about`
+ * are theirs, is the caller's to say: `email` does not know those records. No e-mail, no job, no event; idempotent.
  * Run it in the system scope.
  */
 export interface EmailDeliveryErasurePort {

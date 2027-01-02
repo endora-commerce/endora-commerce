@@ -6,6 +6,7 @@ import { runErasuresWhileOff } from '../../helpers/erasure-while-off.js';
 import { CustomerAccount } from '../../helpers/package-entities.js';
 import { seedCrmOrganization } from '../../helpers/seed-crm.js';
 import { withSystemScope } from '../../../src/tenancy/escape-hatch.js';
+import type { NewsletterAccountLinkService } from '../../../../packages/modules/newsletter/dist/backend/services/account-link.service.js';
 import { NewsletterTokenHelper } from '../../../../packages/modules/newsletter/dist/backend/services/token.helper.js';
 
 const YEAR = 365 * 24 * 60 * 60 * 1000;
@@ -134,6 +135,28 @@ describe('newsletter — erasure of an anonymised customer account (FR-029)', ()
     expect(await suppressed(holder.email)).toBe(false);
     const [row] = await sql<Array<{ owner: string }>>(`select customer_account_id as owner from newsletter_subscribers where id = ?`, [kept]);
     expect(row!.owner).toBe(holder.id);
+  });
+
+  it('keeps such a subscriber as it is while the newsletter is off, and gives it to the other account once it is on', async () => {
+    const former = await account('former-off', true);
+    const holder = await account('holder-off', false);
+    const kept = await subscriberOf(former.id, holder.email);
+    const own = await subscriberOf(former.id, former.email);
+    const ownerOf = async (): Promise<string> =>
+      (await sql<Array<{ owner: string }>>(`select customer_account_id as owner from newsletter_subscribers where id = ?`, [kept]))[0]!.owner;
+
+    await withModuleOff('newsletter', 'deactivated', async () => {
+      await sweep();
+      await runErasuresWhileOff(h);
+    });
+    expect(await exists(own)).toBe(false);
+    expect(await ownerOf()).toBe(former.id);
+    expect(await recordCount(kept)).toBe(1);
+
+    await withSystemScope('newsletter anonymisation test: the daily check of the links', () =>
+      h.container.resolve<NewsletterAccountLinkService>('newsletterAccountLinkService').linkAll(null),
+    );
+    expect(await ownerOf()).toBe(holder.id);
   });
 
   it('erases the anonymised account’s subscriber and records in the sweep, keeps the address suppressed; an anonymous one with the same address stays', async () => {

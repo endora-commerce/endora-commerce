@@ -54,6 +54,8 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
     readonly module: string;
     readonly action: string;
     readonly after: Record<string, number>;
+    /** Its rows refer to the account, so none is left without one. */
+    readonly needsRecord?: true;
     /** Seeds what the module keeps of `owner`. */
     seed(owner: string): Promise<void>;
     left(owner: string): Promise<number>;
@@ -99,6 +101,7 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
     },
     {
       module: 'comparisons',
+      needsRecord: true,
       action: 'comparison.erase_for_account',
       after: { deletedComparisons: 1 },
       seed: async (owner) => void (await comparison(owner, null)),
@@ -169,7 +172,8 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
       const missed = await account(`missed-${subject.module}`, LONG_AGO);
       const live = await account(`live-off-${subject.module}`);
       const restorable = await account(`restorable-off-${subject.module}`, new Date());
-      for (const owner of [missed, live, restorable]) await subject.seed(owner);
+      const vanished = randomUUID();
+      for (const owner of [missed, live, restorable, ...(subject.needsRecord ? [] : [vanished])]) await subject.seed(owner);
       const seeded = await subject.left(missed);
       const bystander = await subject.bystander();
       await withModuleOff(subject.module, 'deactivated', async () => {
@@ -178,6 +182,8 @@ describe('the lists, comparisons and events of an anonymised customer (#3942)', 
         expect(await subject.left(missed)).toBe(seeded);
         await runErasuresWhileOff(h);
         expect(await subject.left(missed)).toBe(0);
+        // These modules erase what is left of an account that has no record, too.
+        expect(await subject.left(vanished)).toBe(0);
       });
       expect(await subject.left(live)).toBe(seeded);
       expect(await subject.left(restorable)).toBe(seeded);

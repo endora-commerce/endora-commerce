@@ -258,11 +258,12 @@ export function registerModule(ctx: ModuleContext): void {
       const { emFactory, commandBus, newsletterErasureService } = ctx.cradle<NewsletterCradle>();
       // `customer_accounts` cannot be uninstalled.
       const customerAccounts = run.port<CustomerAccountReadPort>('customerAccountReadPort')!;
+      const links = new NewsletterAccountLinkService({ emFactory, commandBus, customerAccounts });
+      const present = effectiveState.isPresent('newsletter');
       return newsletterErasureService.eraseInPass(customerAccountId, {
-        links: new NewsletterAccountLinkService({ emFactory, commandBus, customerAccounts }),
-        proofs: createSubscriberErasureArchive(run.port<ConsentProofArchivePort>('consentProofArchivePort')!, {
-          notifies: effectiveState.isPresent('newsletter'),
-        }),
+        // To give a subscriber to another account is no erasure, so it waits while the module is off.
+        links: present ? links : { releaseHeldByAnother: (id) => links.keepHeldByAnother(id) },
+        proofs: createSubscriberErasureArchive(run.port<ConsentProofArchivePort>('consentProofArchivePort')!, { notifies: present }),
       });
     },
     // `email` cannot be uninstalled.

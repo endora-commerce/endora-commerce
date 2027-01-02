@@ -261,10 +261,9 @@ export const manifest = defineModuleManifest({
       name: 'adminNotificationRecordPort',
       kind: 'degrades-without',
       whenAbsent:
-        'CRM tells nobody about assignments, messages and stalled opportunities (never replayed), and event ' +
-        'names stay in sent reminders after an anonymisation until it is back; the rest works',
+        'CRM tells nobody about assignments, messages and stalled opportunities (never replayed); the rest works',
       reason:
-        'Both calls into this owner are in `crm-notifier.ts`, which decides its presence in front ' +
+        'The call into this owner is in `crm-notifier.ts`, which decides its presence in front ' +
         'of the gate and answers `not-present` in its return type; nothing in this module fails ' +
         'closed on it, and no table of that owner is referenced from this module\'s schema.',
     },
@@ -374,13 +373,27 @@ export const manifest = defineModuleManifest({
   settings,
   // Constitution XVII — the operator's activation control.
   // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
-  // subscriber and the daily pass stop with the module (issue #3914).
+  // subscriber and the daily job are gated by presence, so while this module is off the platform
+  // runs its two erasure passes once a day (`ctx.erasurePass`, issue #3915).
   activation: { settingCode: 'crm.enabled', default: true, keepsPersonalDataWhileOff: true },
   /**
    * `specs/189-command-middleware/` D-296.13 — the removal of texts after a customer's
    * anonymisation (issue #3914), run from `customer_account.anonymized.v1` and the daily pass.
    */
   erasureActions: ['crm.opportunity.erase_personal_texts', 'crm.opportunity.erase_decline_reasons'],
+  // Issue #3915 — what the passes ask of other modules, whatever the state of the owner.
+  erasurePorts: {
+    uses: [
+      'adminI18nService',
+      'adminNotificationErasurePort',
+      'customerAccountReadPort',
+      'languageReadPort',
+      'orderReadPort',
+      'organizationDetailsPort',
+      'personalOrganizationCheckPort',
+      'quoteRequestReadPort',
+    ],
+  },
   /**
    * `requires` is advisory: the Opportunity screen shows the Orders linked to
    * it and searches Orders to link one, through `orders`' own admin endpoints,

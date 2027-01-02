@@ -3060,9 +3060,9 @@ opportunity or of an event that an administrator had open is refused with `409`,
 back.
 
 It happens when the account is anonymised. A daily pass does the same for accounts anonymised before this
-existed, and for the ones anonymised while this module, Quote Requests or Admin notifications was
-switched off; see *Personal
-data in a switched-off module* in the module lifecycle documentation. The audit log records
+existed, and for what failed. Quote Requests and Admin notifications may be switched off meanwhile.
+This also happens while the CRM module is switched off: the platform then does it once a day; see
+*Personal data in a switched-off module* in the module lifecycle documentation. The audit log records
 `crm.opportunity.erase_personal_texts` on the organization and `crm.opportunity.erase_decline_reasons` on the
 account, with counts and none of the texts.
 

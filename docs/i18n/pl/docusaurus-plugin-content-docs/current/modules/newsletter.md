@@ -456,7 +456,7 @@ tego konta.
 
 Newsletter dowiaduje się o anonimizacji, gdy ona następuje. Codzienne sprawdzenie usuwa subskrybentów
 kont, których anonimizację pominął, i kont, które już nie istnieją. Gdy newsletter jest wyłączony,
-raz dziennie robi to platforma; wygasłe zapisy czekają, aż zostanie ponownie włączony. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
+raz dziennie robi to platforma; wygasłe zapisy i przekazanie subskrybenta innemu kontu czekają, aż zostanie ponownie włączony. **Pierwsze codzienne sprawdzenie po aktualizacji do tej wersji usuwa także
 subskrybentów kont zanonimizowanych wcześniej** — do tej pory zachowywali swoje adresy. Tego nie
 można cofnąć i tego wymaga RODO.
 

@@ -927,9 +927,9 @@ miał wtedy otwarty, jest odrzucany z kodem `409 VERSION_CONFLICT`, więc tekst 
 z obecnej treści zapytania, bez usuniętych tekstów.
 
 Dzieje się to w chwili anonimizacji konta. Codzienne zadanie robi to samo dla kont zanonimizowanych,
-zanim ta funkcja powstała, oraz wtedy, gdy moduł był wyłączony — raz dla każdego konta; o tym drugim
-przypadku mówi sekcja *Dane osobowe w wyłączonym module* w dokumentacji cyklu życia modułów. Dziennik
-audytu zapisuje na koncie `quote_request.erase_customer_texts` z liczbą zmienionych zapytań, rewizji
+zanim ta funkcja powstała, raz dla każdego konta. Dzieje się tak również przy wyłączonym module: wtedy
+raz dziennie robi to platforma; zob. *Dane osobowe w wyłączonym module* w dokumentacji cyklu życia
+modułów. Dziennik audytu zapisuje na koncie `quote_request.erase_customer_texts` z liczbą zmienionych zapytań, rewizji
 i wpisów historii, bez samych tekstów.
 
 ## Edycja szkicu przez klienta

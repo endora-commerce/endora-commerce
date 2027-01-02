@@ -961,8 +961,8 @@ request is refused with `409 VERSION_CONFLICT`, so the text cannot be saved back
 from the request as it is now, without the removed texts.
 
 It happens when the account is anonymised. A daily pass does the same for accounts anonymised before
-this existed or while the module was switched off, once for each account; for the second case see
-*Personal data in a switched-off module* in the module lifecycle documentation. The audit log
+this existed, once for each account. This also happens while the module is switched off: the platform
+then does it once a day; see *Personal data in a switched-off module* in the module lifecycle documentation. The audit log
 records `quote_request.erase_customer_texts` on the account, with the number of requests, revisions
 and history entries changed and none of the texts.
 

@@ -41,6 +41,8 @@ export const manifest = defineModuleManifest({
       },
     ],
   },
+  // Issue #3915 — what an erasure pass of another module may ask, also while this one is off.
+  erasurePorts: { grants: { adminNotificationErasurePort: { erases: ['rewordForAccountWithin'] } } },
   activation: { settingCode: 'admin_notifications.enabled', default: true },
   // Feature 026 checklist — `routes.admin.ts` has gated the bell on this code
   // since 026 while no manifest declared it, so only a role holding `'*'` could

@@ -25,6 +25,8 @@ import type {
   OrderReadPort,
   OrderCommandPort,
   OrganizationDetailsPort,
+  PersonalOrganizationCheckPort,
+  AdminNotificationErasurePort,
   QuoteRequestReadPort,
   ReportingTimeZonePort,
   PermissionReadPort,
@@ -48,7 +50,6 @@ import {
   type LanguageReadPort,
   type WebhookEventRegistryPort,
 } from '@endora-commerce/contracts';
-import type { PersonalOrganizationProvisionApi } from '@endora-commerce/mod-organizations/ports';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { Redis } from 'ioredis';
@@ -65,6 +66,7 @@ import {
   type RequireAdminFactory,
   type SchemaExtensionReads,
   type SettingsReadPort,
+  type ErasurePassRun,
 } from '@endora-commerce/platform/kernel';
 import { createOpportunityAdminSearchProvider } from './admin-search-provider.js';
 import { opportunityFieldSetRegistration } from './forms/opportunity-field-set.js';
@@ -103,7 +105,7 @@ import {
   CRM_READ_PERMISSION,
   type OwnerReadChecks,
 } from './services/owner-read-permissions.js';
-import { createCrmNotifier, createCrmReminderNames, type CrmNotifier } from './services/crm-notifier.js';
+import { createCrmNotifier, type CrmNotifier } from './services/crm-notifier.js';
 import { createMayOpenQuotes, createOpportunityLinkTargets, type ActiveQuotesOf } from './services/opportunity-link-target.js';
 import { createCrmQuoteRequests, type CrmQuoteRequests } from './services/crm-quote-requests.js';
 import { createCrmProjects, type CrmProjects } from './services/crm-projects.js';
@@ -178,7 +180,11 @@ import { CRM_MERGE_PARTICIPATION_KEY, CrmOpportunityMergeParticipant } from './m
 import { CRM_PROJECT_MERGE_PARTICIPATION_KEY, CrmProjectReferenceMergeParticipant } from './merge/project-merge-participant.js';
 import { CRM_ERASE_DECLINE_REASONS_ACTION } from './commands/erase-decline-reasons.command.js';
 import { CRM_ERASE_PERSONAL_TEXTS_ACTION } from './commands/erase-personal-opportunity-texts.command.js';
-import { OpportunityTextErasureService } from './services/opportunity-text-erasure-service.js';
+import {
+  OPPORTUNITY_TEXT_ERASURE_REASON,
+  OpportunityTextErasureService,
+  type OpportunityTextErasurePorts,
+} from './services/opportunity-text-erasure-service.js';
 import { startOpportunityTextErasure } from './workers/opportunity-text-erasure-worker.js';
 import { CrmOpportunity } from './entities/crm-opportunity.entity.js';
 import { CrmOpportunityAttachment } from './entities/crm-opportunity-attachment.entity.js';
@@ -1742,8 +1748,9 @@ export function registerModule(ctx: ModuleContext): void {
 
   // --- Texts after an anonymisation (issue #3914) -------------------------------------
   // The grants are closed over here and never registered: the bus runs an erasure only with its own
-  // (`specs/189-command-middleware/` D-296.13). The subscriber stops with the module; the daily
-  // pass finds what it missed.
+  // (`specs/189-command-middleware/` D-296.13). The subscriber stops with the module and runs the two
+  // passes for its account; the daily run finds what it missed, and the platform does that while this module is
+  // off (issue #3915).
   const erasures = {
     personalTexts: ctx.erasureGrant(CRM_ERASE_PERSONAL_TEXTS_ACTION),
     declineReasons: ctx.erasureGrant(CRM_ERASE_DECLINE_REASONS_ACTION),
@@ -1751,39 +1758,67 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     crmOpportunityTextErasure: ctx
       .asFunction(
-        ({ emFactory, commandBus, auditRedactionService, crmQuoteRequests }: TextErasureCradle) =>
+        ({ emFactory, commandBus, auditRedactionService }: TextErasureCradle) =>
           new OpportunityTextErasureService({
             emFactory,
             commandBus,
-            customerAccounts: lazyPort<CustomerAccountReadPort>(ctx, 'customerAccountReadPort'),
-            organizations: lazyPort<OrganizationDetailsPort>(ctx, 'organizationDetailsPort'),
-            organizationRows: lazyPort<PersonalOrganizationProvisionApi>(ctx, 'personalOrganizationProvisionApi'),
-            orders: lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
-            reminderNames: createCrmReminderNames(
-              lazyPort<AdminNotificationRecordPort<EntityManager>>(ctx, 'adminNotificationRecordPort'),
-            ),
-            quoteRequests: crmQuoteRequests,
             auditRedaction: auditRedactionService,
-            defaultLanguage: async () =>
-              (await lazyPort<LanguageReadPort>(ctx, 'languageReadPort').getDefault())?.code ?? null,
-            translate: (moduleId, key, language) =>
-              lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(moduleId, key, language),
             erasures,
-            log: ctx.log,
           }),
       )
       .singleton(),
   });
+  const textErasure = (): OpportunityTextErasureService => ctx.cradle<TextErasureCradle>().crmOpportunityTextErasure;
+  const ERASURE_PORTS = [
+    'customerAccountReadPort',
+    'organizationDetailsPort',
+    'personalOrganizationCheckPort',
+    'orderReadPort',
+    'languageReadPort',
+    'adminI18nService',
+    'quoteRequestReadPort',
+    'adminNotificationErasurePort',
+  ] as const;
+  const portsOf = (port: ErasurePassRun['port']): OpportunityTextErasurePorts => ({
+    // This module depends on the owners of the first six: none can be uninstalled under it.
+    customerAccounts: port<CustomerAccountReadPort>('customerAccountReadPort')!,
+    organizations: port<OrganizationDetailsPort>('organizationDetailsPort')!,
+    personalOrganizations: port<PersonalOrganizationCheckPort<EntityManager>>('personalOrganizationCheckPort')!,
+    orders: port<OrderReadPort>('orderReadPort')!,
+    languages: port<LanguageReadPort>('languageReadPort')!,
+    i18n: port<AdminI18nTranslatePort>('adminI18nService')!,
+    quoteRequests: port<QuoteRequestReadPort>('quoteRequestReadPort') ?? null,
+    bell: port<AdminNotificationErasurePort<EntityManager>>('adminNotificationErasurePort') ?? null,
+  });
+  const textErasurePasses = [
+    ctx.erasurePass({
+      id: 'personal-texts',
+      scopeReason: OPPORTUNITY_TEXT_ERASURE_REASON,
+      ports: ERASURE_PORTS,
+      hasWork: () => textErasure().hasPersonalTexts(),
+      accounts: (page) => textErasure().accountsWithPersonalTexts(page, portsOf(page.port)),
+      erase: (customerAccountId, run) => textErasure().erasePersonalTexts(customerAccountId, portsOf(run.port)),
+    }),
+    ctx.erasurePass({
+      id: 'decline-reasons',
+      scopeReason: OPPORTUNITY_TEXT_ERASURE_REASON,
+      ports: ERASURE_PORTS,
+      hasWork: () => textErasure().hasDeclines(),
+      accounts: (page) => textErasure().accountsWithDeclines(page, portsOf(page.port)),
+      erase: (customerAccountId, run) => textErasure().eraseDeclines(customerAccountId, portsOf(run.port)),
+    }),
+  ];
   ctx.subscribe(CUSTOMER_ACCOUNT_ANONYMIZED_EVENT, async (payload) => {
-    await ctx
-      .cradle<TextErasureCradle>()
-      .crmOpportunityTextErasure.eraseForAccount(payload as CustomerAccountAnonymizedEventV1);
+    const { customerAccountId } = payload as CustomerAccountAnonymizedEventV1;
+    // Each on its own: one that fails does not keep the other from running, and the daily run does it again.
+    const results = await Promise.allSettled(textErasurePasses.map((pass) => pass.runFor(customerAccountId)));
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed) throw failed.reason;
   });
   ctx.routes(async (app) => {
     const cradle = ctx.cradle<TextErasureCradle>();
     await startOpportunityTextErasure({
-      erasure: cradle.crmOpportunityTextErasure,
-      log: ctx.log,
+      passes: textErasurePasses,
       processRunsWorkers: cradle.processRunsWorkers,
       moduleQueueRedis: cradle.moduleQueueRedis,
       attach: (worker) => ctx.worker(worker, { logger: app.log }),

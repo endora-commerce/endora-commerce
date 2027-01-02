@@ -250,7 +250,10 @@ that very id, and an error leaves it for the next run. A failure of one account 
   offered again. It erases that account's data and nothing else: a retention
   period, a guest's record or a stale upload stays with the module's own clock and waits until the
   module is on;
-- it writes through the module's own declared erasure Commands, sends nothing and queues nothing;
+- it writes through the module's own declared erasure Commands, sends nothing and queues nothing. One
+  exception: where an erased value is on a cached storefront page, the pass may drop that page's cache
+  tags, also while the module is off (`product_reviews` does, for the name on a review). That removes the
+  value and writes nothing;
 - what it wrote for work of its own that waits while it is off, and that holds a customer's data (a
   queued message with an address), goes in `clearWaiting`, which runs after the accounts only while the
   module is off; `hasWork` answers for it too;
@@ -303,8 +306,7 @@ account's or the calling module's. Which module calls is `erasureCaller()` from
 
 The manifest declares `activation: { settingCode, default, keepsPersonalDataWhileOff: true }` exactly
 when the module registers a pass. The composition refuses a pass without the declaration;
-`backend/test/unit/kernel/erasure-passes.test.ts` holds the other direction, and lists the modules that
-still wait to be moved.
+`backend/test/unit/kernel/erasure-passes.test.ts` holds the other direction.
 
 The switch-off confirmation on `/platform/modules` reads the declaration from
 `GET /api/v1/admin/modules`; it holds no list of ids. `defineModuleManifest` refuses the field on a

@@ -194,9 +194,23 @@ Zbiór włączonych modułów jest przechowywany w pamięci każdego procesu i o
 
 ## Dane osobowe w wyłączonym module {#personal-data-while-off}
 
-**Wyłączony moduł odkłada obowiązek usunięcia danych do ponownego włączenia.** Jego usuwanie danych zatrzymuje się razem ze wszystkim, co moduł wykonuje: nie dowiaduje się, że konto klienta zostało zanonimizowane, a jego przebiegi usuwania danych czekają. Dane osobowe klienta, który w tym czasie usunął konto, zostają więc w tym module. Póki moduł jest wyłączony, nic ich nie pokazuje. Usuwa je **najbliższy przebieg usuwania danych po ponownym włączeniu modułu**, bo ten przebieg szuka wszystkich zanonimizowanych kont, a nie tylko tych, o których moduł został powiadomiony.
+**Dane osobowe zanonimizowanego klienta są usuwane także z wyłączonego modułu.** Sam moduł nic wtedy nie robi i nie dowiaduje się, że konto klienta zostało zanonimizowane. Dlatego raz dziennie platforma uruchamia usuwanie danych każdego modułu, który jest wyłączony przez operatora lub przez wdrożenie. To to samo usuwanie, które włączony moduł wykonuje sam. Znikają dane kont zanonimizowanych. Dane czynnego klienta zostają, tak jak dane konta usuniętego, które można jeszcze przywrócić. Jeśli usuwanie danych modułu obejmuje też to, co o tym samym kliencie przechowuje inny moduł, znika i to, niezależnie od tego, który z nich jest wyłączony.
 
-Aby szybko zrealizować żądanie usunięcia danych w takim module, włącz go i poczekaj na jego najbliższy przebieg usuwania danych. Gdy wyłączasz moduł, który przechowuje dane osobowe, mówi o tym potwierdzenie na ekranie **Platforma → Moduły**.
+Przebieg wymaga procesu roboczego, jak każde zadanie cykliczne. Dziennik serwera wymienia konta, których nie udało się obsłużyć; próbuje ich ponownie następny przebieg.
+
+**Do ponownego włączenia modułu nadal czekają:**
+
+- dane, które moduł przechowuje przez ustalony czas, na przykład stare powiadomienia lub wygasłe zapisy na newsletter;
+- zapisy, które nie należą do żadnego konta, na przykład zwrot gościa;
+- pliki przesłane i nigdzie niedołączone.
+
+**Czego to nie obejmuje:**
+
+- dane konta, które **nie ma żadnego rekordu**, na przykład po imporcie albo po częściowym odtworzeniu bazy. Większość modułów ich nie rusza; te, które usuwały je dotychczas, robią to nadal;
+- moduł **odinstalowany** zachowuje swoje tabele i nic nie usuwa z nich danych osobowych;
+- przy wyłączonym module **Klienci** żadne konto nie jest anonimizowane, więc nie ma nowych danych do usunięcia. Konta, których termin minął, są anonimizowane po ponownym włączeniu tego modułu.
+
+Gdy wyłączasz moduł, który przechowuje dane osobowe, potwierdzenie na ekranie **Platforma → Moduły** mówi, co działa dalej, a co czeka.
 
 Moduł deklaruje to w swoim manifeście, obok kontrolki aktywacji:
 
@@ -204,7 +218,7 @@ Moduł deklaruje to w swoim manifeście, obok kontrolki aktywacji:
 activation: { settingCode: 'widgets.enabled', default: true, keepsPersonalDataWhileOff: true },
 ```
 
-Zadeklaruj to, gdy moduł przechowuje dane osobowe klientów i usuwa je po anonimizacji lub po upływie okresu przechowywania. Pole jest opcjonalne i nic nie znaczy w module `nonDeactivatable`, który nigdy nie jest wyłączony; `defineModuleManifest` odrzuca je w takim module. Przewodnik samego modułu podaje nazwę tej sekcji zamiast powtarzać regułę.
+Zadeklaruj to, gdy moduł przechowuje dane osobowe klientów i usuwa je po anonimizacji, i zarejestruj to usuwanie przez `ctx.erasurePass`; przebieg bez tej deklaracji zatrzymuje start. Porty innych modułów, których usuwanie potrzebuje, wymienia `erasurePorts`, w obu manifestach; właściciel podaje w swoim metody, które udostępnia. Pole jest opcjonalne i nic nie znaczy w module `nonDeactivatable`, który nigdy nie jest wyłączony; `defineModuleManifest` odrzuca je w takim module. Przewodnik samego modułu podaje nazwę tej sekcji zamiast powtarzać regułę.
 
 ## Dodawanie nowego modułu krok po kroku
 
