@@ -947,8 +947,8 @@ zarejestrowanego. Storefront po każdej rejestracji pokazuje jedną stronę *Spr
 Odmowy, które nie zależą od NIP-u, się nie zmieniły i są sprawdzane najpierw, w tej samej
 kolejności dla każdego NIP-u: `422` dla nieprawidłowego żądania albo wartości pola
 niestandardowego (sprawdzane są pola i organizacji, i pierwszego użytkownika, także gdy żadna firma
-nie powstaje) oraz `409 EMAIL_ALREADY_REGISTERED` dla adresu e-mail, który ma już konto. Odpowiedź
-nie zawiera już `organization`, `customerAccount`, `emailVerificationSent` ani
+nie powstaje) oraz `409 EMAIL_ALREADY_REGISTERED` dla adresu e-mail, który ma już konto. Wszystkie
+wartości żądania są sprawdzane przed adresem. Odpowiedź nie zawiera już `organization`, `customerAccount`, `emailVerificationSent` ani
 `emailConfirmationSent` i nigdy nie jest `201`, `409 ORGANIZATION_TAX_ID_EXISTS`,
 `429 ORGANIZATION_JOIN_REQUEST_LIMIT` ani `409 REGISTRATION_CONFLICT_CHANGED`. Klient API, który
 potrzebuje nowej Organizacji, odczytuje ją z `GET /api/v1/me`, gdy zarejestrowany potwierdzi adres

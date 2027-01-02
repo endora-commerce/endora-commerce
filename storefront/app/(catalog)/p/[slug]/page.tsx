@@ -259,7 +259,7 @@ export default async function ProductPage({
   // One-click buying is `quick_order`'s: while it is off it is not asked (issue #672).
   const oneClickSession = modules.isPresent('quick_order') ? await getSessionCookie() : null;
   const oneClick = oneClickSession
-    ? await getOneClickEligibility(oneClickSession, product.id, ctx, selectedVariantId).catch(() => null)
+    ? await getOneClickEligibility(oneClickSession, ctx).catch(() => null)
     : null;
   const oneClickEnabled = oneClick?.enabled === true;
   // Issue #359 — on for the channel and open to this member, but the defaults
@@ -856,8 +856,9 @@ async function oneClickTotalAction(purchase: OneClickPurchase): Promise<OneClick
   try {
     const { ctx } = await getServerContext();
     const { total, totalRefusal } = await getOneClickEligibility(
-      session, purchase.productId, ctx, purchase.variantId,
-      { quantity: purchase.quantity, packagingUnitId: purchase.packagingUnitId },
+      session,
+      ctx,
+      purchase,
     );
     return total ? { total } : { total: null, refusal: totalRefusal ?? null };
   } catch {

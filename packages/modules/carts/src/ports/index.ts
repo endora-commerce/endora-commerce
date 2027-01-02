@@ -78,6 +78,16 @@ export type CartLinePriceDrift = import('@endora-commerce/contracts').CartLinePr
  */
 export interface CartPlacementApplyPort {
   /**
+   * Runs `place`, a whole placement with the transaction it opens, when its turn
+   * comes. One process has a limited number of orders and of carts sent as quote
+   * requests under way at a time, counted together; the others wait here, in the
+   * order they came, without a database connection. One that waited 10 seconds is
+   * refused, before it started, with `409 VERSION_CONFLICT`
+   * (`details.code: 'checkout_busy'`). A placement made within another runs in
+   * the other's turn.
+   */
+  inTurn<T>(place: () => Promise<T>): Promise<T>;
+  /**
    * The customer's active basket and its lines, read on `em`.
    *
    * `em` is **required** (D-169). Its one caller is `placeOrder`, which always

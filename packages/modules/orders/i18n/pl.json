@@ -380,6 +380,7 @@
   "stockSettlement.orderHidden": "Ukryte",
   "stockSettlement.orderHiddenHelp": "Numery zamówień widzą role z prawem odczytu zamówień.",
   "stockSettlement.unknownProduct": "Produktu nie ma już w katalogu",
+  "stockSettlement.unknownVariant": "Wariant usunięty albo jego SKU jest niedostępne",
   "stockSettlement.tab.items": "Wszystkie pozycje",
   "stockSettlement.tab.listed": "Do decyzji",
   "stockSettlement.filter.outcome": "Wynik",

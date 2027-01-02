@@ -27,6 +27,8 @@ export interface OrderStockSettlementReadDeps {
   readonly emFactory: () => EntityManager;
   /** Name and SKU per product id, lower case; a product the catalogue no longer has is left out. */
   readonly productNames: (productIds: readonly string[]) => Promise<ReadonlyMap<string, { name: string; sku: string }>>;
+  /** SKU per variant id, lower case, of the products given; a variant the catalogue no longer has is left out. */
+  readonly variantSkus: (productIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
   /** Name per warehouse id, lower case. */
   readonly warehouseNames: () => Promise<ReadonlyMap<string, string>>;
 }
@@ -103,6 +105,8 @@ export class OrderStockSettlementReadService {
     );
     const page = rows.slice(0, query.limit);
     const products = await this.deps.productNames([...new Set(page.map((row) => row.product_id.toLowerCase()))]);
+    const withVariants = page.filter((row) => row.variant_id !== null).map((row) => row.product_id.toLowerCase());
+    const variants = withVariants.length > 0 ? await this.deps.variantSkus([...new Set(withVariants)]) : new Map<string, string>();
     const warehouses = page.length > 0 ? await this.deps.warehouseNames() : new Map<string, string>();
     return {
       items: page.map((row) => {
@@ -115,6 +119,7 @@ export class OrderStockSettlementReadService {
           productName: product?.name ?? null,
           productSku: product?.sku ?? null,
           variantId: row.variant_id,
+          variantSku: row.variant_id === null ? null : (variants.get(row.variant_id.toLowerCase()) ?? null),
           warehouseId: row.warehouse_id,
           warehouseName: warehouses.get(row.warehouse_id.toLowerCase()) ?? null,
           units: Number(row.units),
