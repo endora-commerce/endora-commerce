@@ -411,7 +411,9 @@ and response shapes.
 
 ## Notify-when-available
 
-The customer subscribes through either `POST /api/v1/catalog/products/:id/notify-when-available` (signed-in customers; their account's e-mail address is used) or `POST /api/v1/storefront/inventory/notify-when-available` (anonymous or signed-in; the e-mail address is supplied in the body). Subscription is refused with `PRODUCT_UNMANAGED_STOCK` when the product has opted out of stock tracking, and idempotent re-subscribes return the existing row.
+The customer subscribes through either `POST /api/v1/catalog/products/:id/notify-when-available` (signed-in customers; their account's e-mail address is used) or `POST /api/v1/storefront/inventory/notify-when-available` (anonymous or signed-in; the e-mail address is supplied in the body). Subscription is refused with `PRODUCT_UNMANAGED_STOCK` when the product has opted out of stock tracking, and asking again leaves the earlier request as it is.
+
+Both routes answer `202` with the product, the variant (or `null`) and the code of the sales channel of the request (`productId`, `variantId`, `salesChannelCode`). The answer is the same whether or not the address had asked before.
 
 A request is accepted while an order can take none of the product: by the same pieces, in the same warehouses, as the shop's stock answer for that channel and Organization. So every product whose page offers *Notify me* accepts one.
 

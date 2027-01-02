@@ -29,7 +29,10 @@ const EXCLUDED_QUERY = { sql: 'select x from "reach_source"(?::uuid, ?::boolean)
  * it once per tenant context. Nothing on a request's hot path loads it; only a
  * single-id question or the ranking does.
  */
-const REACH = { excludedOrganizationIds: ['org-F'], assignedOrganizationIds: ['org-A'] } as const;
+const ORG_A = '10000000-0000-4000-8000-00000000000a';
+const ORG_F = 'f0000000-0000-4000-8000-00000000000f';
+const ORG_U = '20000000-0000-4000-8000-0000000000ab';
+const REACH = { excludedOrganizationIds: [ORG_F], assignedOrganizationIds: [ORG_A] } as const;
 const loader = () => vi.fn(async () => REACH);
 const REP_SCOPE = {
   allowAll: false,
@@ -127,17 +130,17 @@ describe('filter conds — the excluded-set arm (#305)', () => {
 
 describe('derived-scope helpers — one case per arm', () => {
   const platform = resolveTenantContext({ kind: 'admin', adminUserId: 'a' }, { allowAll: true });
-  const single = resolveTenantContext({ kind: 'customer', customerAccountId: 'c', organizationId: 'org-A' });
+  const single = resolveTenantContext({ kind: 'customer', customerAccountId: 'c', organizationId: ORG_A });
   const allowed = resolveTenantContext(
     { kind: 'admin', adminUserId: 'a' },
-    { allowAll: false, allowedOrganizationIds: ['org-A'] },
+    { allowAll: false, allowedOrganizationIds: [ORG_A] },
   );
   const excluded = repContext();
 
   it('orgConstraintFor names the allowed and the excluded arms', () => {
     expect(orgConstraintFor(platform)).toEqual({ kind: 'all' });
-    expect(orgConstraintFor(single)).toEqual({ kind: 'single', organizationId: 'org-A' });
-    expect(orgConstraintFor(allowed)).toEqual({ kind: 'allowed', organizationIds: ['org-A'] });
+    expect(orgConstraintFor(single)).toEqual({ kind: 'single', organizationId: ORG_A });
+    expect(orgConstraintFor(allowed)).toEqual({ kind: 'allowed', organizationIds: [ORG_A] });
     expect(orgConstraintFor(excluded)).toEqual({
       kind: 'excluded',
       excludedOrganizationsQuery: EXCLUDED_QUERY,
@@ -147,23 +150,23 @@ describe('derived-scope helpers — one case per arm', () => {
 
   it('orgScopeWhere', () => {
     expect(orgScopeWhere('id', platform)).toEqual({});
-    expect(orgScopeWhere('id', single)).toEqual({ id: 'org-A' });
-    expect(orgScopeWhere('id', allowed)).toEqual({ id: { $in: ['org-A'] } });
+    expect(orgScopeWhere('id', single)).toEqual({ id: ORG_A });
+    expect(orgScopeWhere('id', allowed)).toEqual({ id: { $in: [ORG_A] } });
     const where = orgScopeWhere('id', excluded);
     expect(Object.keys(where)).toEqual(['id']);
     expect(excludingSubquery(where['id'])).toEqual(EXCLUDING_SUBQUERY);
   });
 
   it('orgInScope answers every arm, asynchronously', async () => {
-    expect(await orgInScope('org-F', platform)).toBe(true);
-    expect(await orgInScope('org-A', single)).toBe(true);
-    expect(await orgInScope('org-U', single)).toBe(false);
-    expect(await orgInScope('org-A', allowed)).toBe(true);
-    expect(await orgInScope('org-U', allowed)).toBe(false);
+    expect(await orgInScope(ORG_F, platform)).toBe(true);
+    expect(await orgInScope(ORG_A, single)).toBe(true);
+    expect(await orgInScope(ORG_U, single)).toBe(false);
+    expect(await orgInScope(ORG_A, allowed)).toBe(true);
+    expect(await orgInScope(ORG_U, allowed)).toBe(false);
     // The unassigned organization is in reach; the one governed by another rep is not.
-    expect(await orgInScope('org-U', excluded)).toBe(true);
-    expect(await orgInScope('org-A', excluded)).toBe(true);
-    expect(await orgInScope('org-F', excluded)).toBe(false);
+    expect(await orgInScope(ORG_U, excluded)).toBe(true);
+    expect(await orgInScope(ORG_A, excluded)).toBe(true);
+    expect(await orgInScope(ORG_F, excluded)).toBe(false);
     // `?? ''` is how callers spell "no organization": never in a reach that is a complement.
     expect(await orgInScope('', excluded)).toBe(false);
     expect(await orgInScope('', allowed)).toBe(false);
@@ -172,37 +175,37 @@ describe('derived-scope helpers — one case per arm', () => {
   it('orgScopeTest answers what orgInScope answers, as a synchronous predicate', async () => {
     for (const ctx of [platform, single, allowed, excluded]) {
       const inScope = await orgScopeTest(ctx);
-      for (const id of ['org-F', 'org-A', 'org-U', '']) {
+      for (const id of [ORG_F, ORG_A, ORG_U, '']) {
         expect(inScope(id), id).toBe(await orgInScope(id, ctx));
       }
     }
   });
 
   it('ruleInScope answers every arm, asynchronously', async () => {
-    expect(await ruleInScope(['org-F'], platform)).toBe(true);
+    expect(await ruleInScope([ORG_F], platform)).toBe(true);
     expect(await ruleInScope([], excluded)).toBe(true);
-    expect(await ruleInScope(['org-F'], excluded)).toBe(false);
-    expect(await ruleInScope(['org-F', 'org-U'], excluded)).toBe(true);
-    expect(await ruleInScope(['org-U'], allowed)).toBe(false);
-    expect(await ruleInScope(['org-A'], allowed)).toBe(true);
+    expect(await ruleInScope([ORG_F], excluded)).toBe(false);
+    expect(await ruleInScope([ORG_F, ORG_U], excluded)).toBe(true);
+    expect(await ruleInScope([ORG_U], allowed)).toBe(false);
+    expect(await ruleInScope([ORG_A], allowed)).toBe(true);
   });
 
   it('loads the reach at most once per tenant context, however many questions it answers', async () => {
     const load = loader();
     const ctx = repContext({ ...REP_SCOPE, loadReach: load });
-    await orgInScope('org-F', ctx);
-    await orgInScope('org-U', ctx);
-    await ruleInScope(['org-A'], ctx);
+    await orgInScope(ORG_F, ctx);
+    await orgInScope(ORG_U, ctx);
+    await ruleInScope([ORG_A], ctx);
     await assignedOrganizationIdsForRanking(ctx);
-    await Promise.all([orgInScope('org-F', ctx), orgInScope('org-U', ctx)]);
+    await Promise.all([orgInScope(ORG_F, ctx), orgInScope(ORG_U, ctx)]);
     expect(load).toHaveBeenCalledTimes(1);
   });
 
   it('a loader that fails refuses every question that needs it — never answers "in reach"', async () => {
     const down = new Error('reach statement failed');
     const ctx = repContext({ ...REP_SCOPE, loadReach: async () => { throw down; } });
-    await expect(orgInScope('org-U', ctx)).rejects.toBe(down);
-    await expect(ruleInScope(['org-U'], ctx)).rejects.toBe(down);
+    await expect(orgInScope(ORG_U, ctx)).rejects.toBe(down);
+    await expect(ruleInScope([ORG_U], ctx)).rejects.toBe(down);
     await expect(assignedOrganizationIdsForRanking(ctx)).rejects.toBe(down);
     await expect(orgScopeTest(ctx)).rejects.toBe(down);
     // The filter predicate does not need the loader, so a list still renders.
@@ -219,10 +222,10 @@ describe('derived-scope helpers — one case per arm', () => {
 
   it('orgScopeSql gives one array parameter per arm, and never matches a null organization', () => {
     expect(orgScopeSql('o.organization_id', platform)).toEqual({ sql: 'true', params: [] });
-    expect(orgScopeSql('o.organization_id', single)).toEqual({ sql: 'o.organization_id = ?', params: ['org-A'] });
+    expect(orgScopeSql('o.organization_id', single)).toEqual({ sql: 'o.organization_id = ?', params: [ORG_A] });
     expect(orgScopeSql('o.organization_id', allowed)).toEqual({
       sql: 'o.organization_id = any(?::uuid[])',
-      params: ['{"org-A"}'],
+      params: [`{"${ORG_A}"}`],
     });
     expect(orgScopeSql('o.organization_id', excluded)).toEqual({
       sql: '(o.organization_id is not null and o.organization_id not in (select x from "reach_source"(?::uuid, ?::boolean) as x))',
@@ -233,7 +236,7 @@ describe('derived-scope helpers — one case per arm', () => {
   it('assignedOrganizationIdsForRanking answers the assignments only, and never the excluded set', async () => {
     expect(await assignedOrganizationIdsForRanking(platform)).toEqual([]);
     expect(await assignedOrganizationIdsForRanking(single)).toEqual([]);
-    expect(await assignedOrganizationIdsForRanking(allowed)).toEqual(['org-A']);
-    expect(await assignedOrganizationIdsForRanking(excluded)).toEqual(['org-A']);
+    expect(await assignedOrganizationIdsForRanking(allowed)).toEqual([ORG_A]);
+    expect(await assignedOrganizationIdsForRanking(excluded)).toEqual([ORG_A]);
   });
 });
