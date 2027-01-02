@@ -160,6 +160,8 @@ describe('service-worker.js — pages kept for offline use', () => {
     online: boolean;
     openChannel: boolean;
     cachingEnabled: boolean;
+    /** Offline pages the shop does not have: no language of that prefix. */
+    noOfflinePage: Set<string>;
     /** The `/_next/static` files the server has now; every other one answers 404. */
     assets: Set<string> | null;
     /** The script address of the worker in control when this one starts, as the browser reports it. */
@@ -171,6 +173,7 @@ describe('service-worker.js — pages kept for offline use', () => {
     online: true,
     openChannel: true,
     cachingEnabled: true,
+    noOfflinePage: new Set(),
     assets: null,
     active: null,
     ...extra,
@@ -184,6 +187,7 @@ describe('service-worker.js — pages kept for offline use', () => {
     const shop = async (input: string | { url: string }): Promise<Response> => {
       if (!b.online) throw new TypeError('Failed to fetch');
       const { pathname } = new URL(keyOf(input));
+      if (b.noOfflinePage.has(pathname)) return new Response('', { status: 404 });
       if (pathname === '/pwa/config') return Response.json({ cachingEnabled: b.cachingEnabled });
       if (pathname.startsWith('/_next/static/')) {
         return b.assets === null || b.assets.has(pathname) ? new Response(`${pathname} of the server`) : new Response('', { status: 404 });
@@ -261,6 +265,7 @@ describe('service-worker.js — pages kept for offline use', () => {
   }
 
   const kept = (b: Browser) => [...b.stores.values()].flatMap((store) => [...store.keys()]).filter((url) => !url.endsWith('/offline'));
+  const keptOffline = (b: Browser) => [...b.stores.values()].flatMap((store) => [...store.keys()]).filter((url) => url.endsWith('/offline'));
 
   it.each(['/', '/catalog', '/c/tools', '/p/drill', '/search?q=drill'])('gives nothing of a signed-in person to the next one at %s', async (path) => {
     const b = browser();
@@ -309,6 +314,24 @@ describe('service-worker.js — pages kept for offline use', () => {
     expect(await start(b).open('/pl/catalog')).toBe('/pl/catalog for anyone');
     expect(await start(b).open('/en/catalog')).toContain('/offline');
     expect(await start(b).open('/pl/cart')).toContain('/offline');
+  });
+
+  it('answers with the offline page of the language in the address, also for a signed-in visitor', async () => {
+    const b = browser({ person: 'Anna', noOfflinePage: new Set(['/zz/offline']) });
+    await start(b).installAndActivate();
+    for (const path of ['/en/account', '/zz/tools', '/cart']) await start(b).open(path);
+    expect(keptOffline(b)).toEqual(['https://example.com/offline', 'https://example.com/en/offline']);
+    b.online = false;
+    expect(await start(b).open('/en/orders')).toContain('/en/offline');
+    for (const path of ['/pl/orders', '/zz/orders', '/orders']) expect(await start(b).open(path), path).toMatch(/^\/offline/);
+  });
+
+  it('keeps no offline page of a language while caching is off', async () => {
+    const b = browser({ cachingEnabled: false });
+    const worker = start(b);
+    await worker.installAndActivate();
+    await worker.open('/en/catalog');
+    expect(keptOffline(b)).toEqual([]);
   });
 
   it('keeps no page on a closed channel, nor with caching switched off', async () => {

@@ -2332,7 +2332,8 @@ How an operator merges, follows and resumes a merge in the Admin UI is the
   (`RECORD_MERGE_RECORD_UNAVAILABLE`), and so is a pair one of whose records is in another
   running merge (`RECORD_MERGE_ALREADY_RUNNING`). So is a loser that absorbed another
   organization in a merge whose part for a switched-off module has not caught up yet
-  (`RECORD_MERGE_ALREADY_RUNNING`, with that merge's id): switch the module back on first.
+  (`RECORD_MERGE_ALREADY_RUNNING`, with that merge's id, and the modules
+  in `details.modules`): switch the module back on, let that merge finish, and merge then.
 
 ### The admin API {#merge-admin-api}
 

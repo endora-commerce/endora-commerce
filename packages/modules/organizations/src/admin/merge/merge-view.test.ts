@@ -29,6 +29,7 @@ import {
 const BUNDLES: Record<string, Record<string, string>> = {
   core: {
     'errors.RECORD_MERGE_PARTICIPATION_INCOMPLETE': 'Cannot start yet ({modules}).',
+    'errors.RECORD_MERGE_ALREADY_RUNNING.module_off': 'Waits for {modules}.',
     'errors.RECORD_MERGE_PARTICIPANT_CONFLICT': '{module} reports a conflict.',
     'fulfilment.strategy.any': 'Any warehouse',
     'fulfilment.strategy.defined_order': 'Defined order',
@@ -82,6 +83,11 @@ describe('refusalMessage', () => {
   it('prefers the token sentence of a host refusal', () => {
     expect(refusalMessage(t, { code: 'ORGANIZATION_MERGE_TREE_INVALID', details: { code: 'ancestor' } })).toBe('Above in the tree.');
     expect(refusalMessage(t, { code: 'ORGANIZATION_MERGE_TREE_INVALID', details: { code: 'other' } })).toBe('Tree.');
+  });
+
+  it('names the switched-off modules an earlier merge waits for', () => {
+    const details = { mergeId: 'm1', code: 'module_off', modules: ['orders', 'crm'] };
+    expect(refusalMessage(t, { code: 'RECORD_MERGE_ALREADY_RUNNING', details })).toBe('Waits for Orders, CRM.');
   });
 
   it('reads a participant refusal from that module’s bundle, and shows an unknown code as is', () => {

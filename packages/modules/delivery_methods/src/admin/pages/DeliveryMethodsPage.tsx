@@ -314,6 +314,15 @@ export function DeliveryMethodsPage(): ReactNode {
                     ) : (
                       <code className="font-mono text-xs">{r.code}</code>
                     )}
+                    {/* In the first column, which a narrow screen shows without scrolling the table. */}
+                    {isDeletedOrderStatus(r.statusOnSuccess, orderStatuses) ||
+                    isDeletedOrderStatus(r.statusOnFailure, orderStatuses) ? (
+                      <div className="mt-1 min-w-32">
+                        <Badge variant="warning" className="whitespace-normal">
+                          {tm('methods.orderStatus.deletedInList')}
+                        </Badge>
+                      </div>
+                    ) : null}
                   </TableCell>
                   <TableCell>{resolveAdminDeliveryMethodRenderer(r.rendererKey)(r)}</TableCell>
                   <TableCell>
@@ -324,12 +333,6 @@ export function DeliveryMethodsPage(): ReactNode {
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {statusLabel(r.statusOnSuccess)} / {statusLabel(r.statusOnFailure)}
-                    {isDeletedOrderStatus(r.statusOnSuccess, orderStatuses) ||
-                    isDeletedOrderStatus(r.statusOnFailure, orderStatuses) ? (
-                      <div className="mt-1">
-                        <Badge variant="warning">{tm('methods.orderStatus.deletedInList')}</Badge>
-                      </div>
-                    ) : null}
                   </TableCell>
                   <TableCell>
                     <MethodSalesChannelsCell

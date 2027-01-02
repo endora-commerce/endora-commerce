@@ -146,7 +146,8 @@ describe('payment methods — order statuses by their names (#3976)', () => {
   it('marks a method storing a deleted status in the list, and no other', async () => {
     await mount('en');
     await waitFor(() => expect(screen.getByText('legacy')).toBeInTheDocument());
-    expect(within(rowOf('legacy')).getByText('Uses a deleted order status')).toBeInTheDocument();
+    // In the first cell, which a narrow screen shows without scrolling the table.
+    expect(within(within(rowOf('legacy')).getAllByRole('cell')[0]!).getByText('Uses a deleted order status')).toBeInTheDocument();
     expect(within(rowOf('transfer')).queryByText('Uses a deleted order status')).toBeNull();
   });
 

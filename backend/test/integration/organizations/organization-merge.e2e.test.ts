@@ -965,6 +965,18 @@ describe('Organization merge — end to end (T072)', () => {
         const record = await drive(first.id);
         expect(record.state).toBe('completed');
         expect(record.steps.filter((step) => step.state !== 'done').map((step) => step.moduleId)).toEqual(['crm']);
+        // The refusal names the module that is off, in the preview and on a start.
+        const waiting = { mergeId: first.id, code: 'module_off', modules: ['crm'] };
+        expect((await preview(d, a)).json().data.refusals).toContainEqual({ code: ERROR_CODES.RECORD_MERGE_ALREADY_RUNNING, details: waiting });
+        const refused = await h.app.inject({
+          method: 'POST',
+          url: `/api/v1/admin/organizations/${d}/merges`,
+          cookies,
+          payload: { loserId: a, acknowledgeIrreversible: true },
+        });
+        expect(refused.statusCode, refused.body).toBe(409);
+        expect(refused.json().error).toMatchObject({ code: ERROR_CODES.RECORD_MERGE_ALREADY_RUNNING, details: waiting });
+        expect(refused.json().error.message).toContain('switched off: crm');
       });
     }, 180_000);
 
@@ -972,7 +984,7 @@ describe('Organization merge — end to end (T072)', () => {
       const previewed = await preview(d, a);
       expect(previewed.statusCode, previewed.body).toBe(200);
       expect(previewed.json().data.refusals).toContainEqual(
-        expect.objectContaining({ code: ERROR_CODES.RECORD_MERGE_ALREADY_RUNNING, details: expect.objectContaining({ mergeId: first.id }) }),
+        expect.objectContaining({ code: ERROR_CODES.RECORD_MERGE_ALREADY_RUNNING, details: { mergeId: first.id } }),
       );
       const res = await h.app.inject({
         method: 'POST',

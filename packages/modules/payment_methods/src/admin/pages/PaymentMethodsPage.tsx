@@ -333,6 +333,7 @@ export function PaymentMethodsPage(): ReactNode {
                     ) : (
                       <code className="font-mono text-xs">{r.code}</code>
                     )}
+                    <DeletedStatusNote method={r} orderStatuses={orderStatuses} />
                   </TableCell>
                   <TableCell>{resolveAdminPaymentMethodRenderer(r.rendererKey)(r)}</TableCell>
                   <TableCell>
@@ -366,7 +367,6 @@ export function PaymentMethodsPage(): ReactNode {
                         </Badge>
                       )}
                       <AvailabilityNote method={r} />
-                      <DeletedStatusNote method={r} orderStatuses={orderStatuses} />
                     </div>
                   </TableCell>
                   {canWrite ? (
@@ -476,11 +476,17 @@ function DeletedStatusNote({
     isDeletedOrderStatus(code, orderStatuses),
   );
   const terminalPending = (orderStatuses ?? []).some((s) => s.code === method.statusOnPending && s.isTerminal);
+  if (!stale && !terminalPending) return null;
+  // In the first column, which a narrow screen shows without scrolling the table.
   return (
-    <>
-      {stale ? <Badge variant="warning">{tm('methods.orderStatus.deletedInList')}</Badge> : null}
-      {terminalPending ? <Badge variant="warning">{tm('methods.orderStatus.terminalPendingInList')}</Badge> : null}
-    </>
+    <div className="mt-1 flex min-w-32 flex-col items-start gap-1">
+      {stale ? (
+        <Badge variant="warning" className="whitespace-normal">{tm('methods.orderStatus.deletedInList')}</Badge>
+      ) : null}
+      {terminalPending ? (
+        <Badge variant="warning" className="whitespace-normal">{tm('methods.orderStatus.terminalPendingInList')}</Badge>
+      ) : null}
+    </div>
   );
 }
 

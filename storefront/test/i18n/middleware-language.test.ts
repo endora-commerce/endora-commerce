@@ -282,5 +282,7 @@ it('renders the offline page, which the browser keeps, with the language cookie 
   const cookieOf = async (cookie: string) => forwarded(await middleware(request('/offline', { cookie }))).get('cookie');
   expect(await cookieOf('b2b_session=s1; lang=pl-PL; b2b_cart_anon=c1')).toBe('lang=pl-PL');
   expect((await cookieOf('b2b_session=s1')) ?? '').toBe('');
+  const inEnglish = forwarded(await middleware(request('/en/offline', { cookie: 'b2b_session=s1; b2b_cart_anon=c1' })));
+  expect(inEnglish.get('cookie') ?? '').toBe('');
   expect(forwarded(await middleware(request('/pl/catalog', { cookie: 'b2b_session=s1' }))).get('cookie')).toBe('b2b_session=s1');
 });

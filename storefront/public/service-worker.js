@@ -50,6 +50,8 @@ const ASSET_CACHE_PREFIX = 'b2b-assets-';
 const META_CACHE = 'b2b-meta';
 const PREVIOUS_KEY = '/previous-version';
 const OFFLINE_URL = '/offline';
+// A language at the front of an address, as in `/en/catalog` or `/de-at`.
+const LANGUAGE_PREFIX = /^\/[a-z]{2}(-[a-z0-9]{2,8})?(?=\/|$)/;
 const CONFIG_URL = '/pwa/config';
 const ANONYMOUS_PAGE_HEADER = 'x-storefront-anonymous-page';
 const ANONYMOUS_PAGE_PREFIX_HEADER = 'x-storefront-anonymous-page-prefix';
@@ -61,6 +63,9 @@ const KEPT_PAGES = ['/catalog', '/c/', '/p/', '/search'];
 // message, and read again by the first page worth keeping after the browser restarted
 // the worker, which forgets it. `null` is "not read yet": nothing is cached on it.
 let cachingEnabled = null;
+
+// The offline pages already asked for since this worker started.
+const offlinePagesAsked = new Set();
 
 async function refreshConfig() {
   try {
@@ -239,7 +244,32 @@ async function networkFirstPage(event) {
   if (response.ok && response.headers.get(ANONYMOUS_PAGE_HEADER) === '1' && isKeptPage(request, response)) {
     event.waitUntil(keepForOffline(request, response.clone()));
   }
+  if (response.ok) event.waitUntil(keepOfflinePageOf(request));
   return response;
+}
+
+/** The address of the offline page in the language of `request`, or the shop's own where the address names none. */
+function offlineUrlOf(request) {
+  const prefix = LANGUAGE_PREFIX.exec(new URL(request.url).pathname);
+  return prefix ? `${prefix[0]}${OFFLINE_URL}` : OFFLINE_URL;
+}
+
+/** Keep the offline page of the language a visitor reads; the one kept on install is in the shop's own. */
+async function keepOfflinePageOf(request) {
+  const url = offlineUrlOf(request);
+  if (url === OFFLINE_URL || offlinePagesAsked.has(url)) return;
+  offlinePagesAsked.add(url);
+  if (cachingEnabled === null) await refreshConfig();
+  if (!cachingEnabled) return;
+  try {
+    const cache = await caches.open(PAGE_CACHE);
+    if (await cache.match(url)) return;
+    const page = await fetch(url, { credentials: 'same-origin' });
+    // A redirect leads somewhere else: no such language, or a closed shop's sign-in page.
+    if (page.ok && !page.redirected) await cache.put(url, page);
+  } catch {
+    // Offline by now, or no room: the page in the shop's own language is there.
+  }
 }
 
 /** Whether the address, without the language prefix the shop names for it, is one of the kept pages. */
@@ -267,7 +297,7 @@ async function fallbackToOffline(request) {
     return new Response('', { status: 504, statusText: 'Offline' });
   }
   const cache = await caches.open(PAGE_CACHE);
-  const fallback = await cache.match(OFFLINE_URL);
+  const fallback = (await cache.match(offlineUrlOf(request))) || (await cache.match(OFFLINE_URL));
   if (fallback) return fallback;
   return new Response('Offline', {
     status: 503,
