@@ -49,7 +49,9 @@ export async function POST(request: Request): Promise<Response> {
   const tags = Array.isArray(body.tags)
     ? body.tags.filter((t): t is string => typeof t === 'string')
     : [];
-  for (const tag of tags) revalidateTag(tag);
+  // Expired at once, so the first read after a backend write is fresh: Next 16's stale-while-revalidate
+  // profiles (`'max'`) would serve one more old answer — a price, or a module switched off still shown.
+  for (const tag of tags) revalidateTag(tag, { expire: 0 });
 
   return Response.json({ revalidated: true, tags });
 }

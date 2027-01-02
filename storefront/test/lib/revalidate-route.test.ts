@@ -6,9 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * first character as for one that differs in its last.
  */
 const revalidated: string[] = [];
+const profiles: unknown[] = [];
 vi.mock('next/cache', () => ({
-  revalidateTag: (tag: string) => {
+  revalidateTag: (tag: string, profile?: unknown) => {
     revalidated.push(tag);
+    profiles.push(profile);
   },
 }));
 
@@ -40,6 +42,7 @@ describe('POST /api/revalidate', () => {
   beforeEach(() => {
     process.env['REVALIDATE_SECRET'] = SECRET;
     revalidated.length = 0;
+    profiles.length = 0;
     timingSafeEqual.mockClear();
   });
   afterEach(() => {
@@ -51,6 +54,14 @@ describe('POST /api/revalidate', () => {
     expect(res.status).toBe(200);
     expect(revalidated).toEqual(['ga:config']);
     expect(timingSafeEqual).toHaveBeenCalled();
+  });
+
+  it('expires each tag at once, so the first read after a backend write is fresh (issue #3499)', async () => {
+    // Next 16 asks for a cache-life profile. `'max'` would serve one more stale answer after each
+    // write — an old price, or a module switched off still shown; `{ expire: 0 }` keeps what the
+    // one-argument call did on Next 15.
+    await call(SECRET);
+    expect(profiles).toEqual([{ expire: 0 }]);
   });
 
   it('refuses a wrong key of the same length, comparing it in constant time', async () => {

@@ -94,6 +94,10 @@ const nextConfig = {
    * the same "necessary and not sufficient" shape `.gitlab-ci.yml`'s Memory
    * block already records for the backend shards.
    *
+   * Every figure in this comment was measured on Next 15 with webpack, whose
+   * `next build` also ran ESLint; Next 16 does not lint during the build
+   * (issue #3499), so its lint phase below no longer exists.
+   *
    * Measured on one machine (16 cores), peak RSS of the whole process group:
    *
    *   default parallelism ................ 6144 MB

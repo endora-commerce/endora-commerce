@@ -10,7 +10,7 @@ import { PageShell } from '../../components/PageShell';
 /**
  * Issue #3225 — a page whose data is still arriving when hydration starts keeps the server's HTML.
  *
- * Next brings its own React, and that is the one with the defect, so the test hydrates with it.
+ * Next brings its own React, and that was the one with the defect, so the test hydrates with it.
  */
 const nextRequire = createRequire(import.meta.url);
 const { hydrateRoot } = nextRequire('next/dist/compiled/react-dom/client') as {
@@ -50,11 +50,11 @@ describe('PageShell', () => {
     expect(await hydrate((skip, page) => <PageShell>{skip}{page}</PageShell>)).toEqual({ errors: [], kept: true, html: HTML });
   });
 
-  it('is still needed: the same element written directly is rendered anew', async () => {
-    // Fails once Next brings a React that has the fix. `PageShell` can go then.
+  it('is no longer needed with the React Next 16 brings: the same element written directly hydrates too', async () => {
+    // Next 16 bundles a React with the fix, so `PageShell` can go once a real browser agrees
+    // (issue #3225). Until then this holds the React that made that true.
     const direct = await hydrate((skip, page) => <div className="flex min-h-screen flex-col bg-bg">{skip}{page}</div>);
-    expect(direct.errors.join()).toMatch(/hydrat/i);
-    expect(direct.kept).toBe(false);
+    expect(direct).toEqual({ errors: [], kept: true, html: HTML });
   });
 
   it('is the outermost element the layout renders', () => {
