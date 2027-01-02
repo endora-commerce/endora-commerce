@@ -1,5 +1,486 @@
 # @endora-commerce/mod-organizations
 
+## 0.118.0
+
+### Minor Changes
+
+- a7a9bd6: An organization's page has a **History** tab: what was changed, by whom and when, with the values before and after for the name, the tax ID, the VAT status, the fulfilment strategy and the custom fields (#1031). The values are in the module's own table `organization_value_changes`, written in the transaction of the change, and never in the platform audit log, its export or the webhooks. New `GET /api/v1/admin/organizations/:id/history`, under the page's own permission; custom fields need `custom_fields:read`. The legal name, the registered address, the customer group and the order-confirmation recipients are named without values, and so is every change recorded before this release. Anonymising a private customer's organization, and converting it to a company, delete its rows. A migration creates the table.
+- 64e5241: An administrator with `customers:manage` can add, edit and remove an organization's delivery and billing addresses and choose the default ones, in the **Addresses** section of the organization's **Overview** tab or through `POST`, `PATCH` and `DELETE /api/v1/admin/organizations/:id/addresses`. Personal organizations are included. Buyers can remove a phone number with `phone: null` (#1294).
+- 144eadd: A tax-ID lookup the registry did not answer (`deferred`) is repeated automatically: after 5 minutes, 30 minutes, 2 hours and 12 hours, then it gives up and leaves it to the operator (#1878). "Not registered" is an answer and is never repeated, a registry that says it is unavailable or busy uses up no attempt, and a Polish number is not asked about again while the setting for Polish sources is `gus`. The VAT validation panel says when the next attempt is, or that the attempts have ended. An operator who approves, rejects, blocks or edits the organization, or corrects its tax ID, ends the attempts, and an answer that arrives afterwards is not stored.
+
+  A migration adds `tax_id_retry_at`, `tax_id_retry_attempts` and `tax_id_retry_since` to `organizations`. It schedules only organizations pending verification whose unanswered lookup is at most 30 days old and had a registry to ask.
+
+  `organizationsTaxIdClients.vies` may have `unavailableCountries()`, which a composition that contributes its own client can add; without it every country is asked.
+
+- c7fbaf3: The module no longer announces `customer_account.created.v1` itself: `customer_accounts` does, for every account. Registrations, invitations and members an operator creates are announced once, as before.
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- e30029c: Organization role names are compared in one canonical form (issue #2733). A new custom role, or a rename, is refused with `409 ORGANIZATION_ROLE_NAME_TAKEN` when its name matches another custom role of the organization, or a predefined role's name in an enabled language, once full-width letters, ligatures and other compatibility characters are read as their plain letters, invisible formatting characters are dropped, runs of whitespace count as one space and case is ignored. Letters of different scripts stay different, and so do `ß` and `ss`. A name made only of invisible characters is refused with `400 VALIDATION_FAILED`, as an empty name is. The stored name is unchanged: as typed, trimmed.
+
+  - **Existing roles are kept, and none is renamed.** The upgrade rewrites `organization_roles.name_normalized` to the new form, in batches, and marks with the new column `name_collision_kept` every role whose form an older role of the same organization already has. Both roles go on working; saving one with its name unchanged keeps it, and renaming it clears the mark. A role whose name now matches a predefined role's is kept the same way. `name_normalized` becomes `text`.
+  - **An organization merge matches roles as before**, by the name with case and surrounding spaces ignored, so two roles that only look alike stay two roles with their own permissions. A copied role whose form the surviving organization already has is marked `name_collision_kept`.
+
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- 73880cd: A person removed from a company is told so by the new `organization_member_removed` e-mail (#3115), whether the company's administrator or an operator removed them. It says that their access to the company has ended, that the account was closed where it was, and, when the account owns a running newsletter subscription, that it goes on, with a link that ends it. An operator edits it or switches it on and off under **Transactional emails**. It is on in a new installation and off after an upgrade. The dialog that removes a member on the organization's page now also asks what should end with the account.
+- ca6dc79: A private customer is asked to verify their e-mail address (issue #3174).
+
+  - The new e-mail `customer_email_verification`, a template in English and Polish, goes out after a private registration and after an administrator changed the address, on the sales channel and in the language of the request or of the account.
+  - `POST /api/v1/me/email-verification/resend` sends it again: at most 5 e-mails an hour for one account and for one address, and 10 a day for one address, with the same 202 in every case.
+  - A verification link proves the one address it was sent to, and a new link replaces the earlier ones. Links sent before the upgrade are refused.
+  - The delivery log no longer keeps the link of a verification e-mail or of a request to join a company.
+  - An unverified customer can do everything as before, and existing accounts get no e-mail on their own.
+
+- 9559883: A completed password reset verifies the account's e-mail address, because its link was opened in that mailbox. A request to join a company that waits for the address is submitted with it. An account is recorded as verified once, with one `organization.verified.v1` event, whichever links are opened later.
+- 262ffe8: An invitation sent from the admin panel is for the invited company's own sales channel: its shop's address, language and template. It used the channel of the operator's request, which is the default one. An invitation a company administrator sends on the storefront now uses the template and the language of the channel it is sent on too; only its link did.
+- 40c6236: An invitation to a company opens the shop of the sales channel it was sent on (its _Storefront URL_, else `STOREFRONT_BASE_URL`). It opened `STOREFRONT_BASE_URL` whatever the channel. The module serves the new `organizationMailChannelPort`.
+
+  An e-mail to a company that has left the channel it registered on, or whose channel is switched off, uses the only active channel it is connected to. It used the default channel. This is also true of the approval and rejection e-mails.
+
+- f8c2122: **Breaking.** The warehouses assigned to an organization bind its orders (issue #3840). Before, they changed only the stock shown on the product page, and an order took its stock from any warehouse of the sales channel.
+
+  - An order takes stock from the channel's warehouses that are assigned to the organization, whoever places it: checkout, one-click buy, an accepted quote, an administrator, the external API. No warehouse assigned: as before.
+  - A list with none of the channel's warehouses leaves nothing that tracks stock to order there. The organization's page warns about it, and an administrator who places such an order reads the reason (`details.code`: `no_warehouse_for_organization`).
+  - `InventoryStockReadPort` gains `listOrderWarehouses(salesChannelId, organizationId)`. A deployment that replaces this port answers the new method.
+  - Orders already placed, and their reservations, are not changed.
+
+- 9031b0e: The strategy `defined_order` is not saved without a warehouse in its list (`422 FULFILMENT_WAREHOUSE_ORDER_REQUIRED`), in the settings, on an organization and on a product (issue #3920). One that is stored so already takes stock as `default_first` does instead of refusing every order.
+- 3728817: The consumer's withdrawal, from the shop's side (issue #905).
+
+  - The admin warns when private customers can order and no product is marked as returnable, because then nobody can withdraw from a contract in the shop: on the empty list of returns and on _Statuses_. New: `GET /api/v1/admin/returns/withdrawal-readiness`.
+  - The e-mail about an authorised return no longer asks for a parcel when the customer withdrew before the order was completed. New variables of that e-mail: `goodsExpected` and `goodsNotExpected`. A template you saved yourself keeps its text.
+  - After a customer's data was erased, an account number for the refund is recorded only while money is still owed to them.
+  - The storefront's footer keeps the link to withdraw from a contract while a private customer has an account, also when private registration is off. `GET /api/v1/storefront/settings/customer-registration` answers `personalAccountExists`.
+  - New ports: `catalogReturnableReadPort` and `personalOrganizationReadPort`.
+
+- 760094a: _New organization_ in the admin has a _Fetch company data_ button beside the tax ID. It asks the public company registries (GUS REGON and the VAT White List for a Polish NIP, VIES for another EU VAT number) and fills the name and registered address fields that are still empty or still hold what an earlier fetch filled; a value typed by hand is kept and named in the message under the field, a field a form override hides or locks is never filled, and a fetch for another tax ID that finds nothing empties what the previous fetch filled. It never saves the form. Behind it is `POST /api/v1/admin/organizations/registry-lookup`, gated by `customers:manage`, limited to 30 lookups per administrator per 10 minutes and to a third of each registry's platform-wide budget, and independent of the storefront's `organizations.registration.registry_lookup_enabled` switch; it shares the registration lookup's cache.
+- 70590d2: **Breaking.** A sales representative gets an organization above the one they look at by its name alone when they do not reach it. Answers to a platform administrator, and to a representative who reaches the whole tree, do not change.
+
+  - `GET /api/v1/admin/organizations/:id/ancestors`: such an organization is `{ name, outOfReach: true }`, in its place in the chain. It has no `id`, `parentId`, `depth` or `status`.
+  - `GET /api/v1/admin/organizations/:id/subtree` and `/ancestors`: an organization whose parent is out of reach has `parentId: null` and `parentOutOfReach: true`. A root has `parentId: null` alone.
+  - `GET /api/v1/admin/quote-requests/branch-search`: the `root` of a branch is `{ name, outOfReach: true }` in place of `{ organizationId, name, taxId }`. A search that matches an organization out of reach lists only the branches in reach below it.
+
+  A client that reads these answers checks for `outOfReach` before it uses an id. In `@endora-commerce/contracts` the items of `OrganizationAncestorsResponse` and the `root` of `AdminQuoteRequestBranchSearchResponse` are unions of the two shapes, so code that reads an id from them compiles only with that check.
+
+  The hierarchy on the organization page shows such an organization as plain text.
+
+- fbe8f7e: Issue #3411: `POST /api/v1/organizations/invitations/inspect` says whether an invitation link can still be redeemed, so the invitation page can say on first opening that a link is no longer valid.
+
+  - The body is `{ token }`, as on `accept`; the answer is `{ data: { usable } }` and nothing else.
+  - `usable` is `false` alike for a used, expired, revoked or unknown token, so the answer tells nothing that submitting the form would not.
+  - The route is open whatever the sales-channel access rule, and limited to 60 requests per 10 minutes per visitor address (the one the storefront forwards when trusted as a proxy) (`429 RATE_LIMITED`).
+  - It only reads, and answers `Cache-Control: no-store`; an inspected invitation stays redeemable.
+  - `inspectInvitationRequestSchema` and `inspectInvitationResponseSchema` are new in `@endora-commerce/contracts`.
+
+  The storefront's invitation page asks this before it shows its form: a link that can no longer be redeemed shows the "no longer valid" view at once, and any other outcome (a refusal, no answer within 3 seconds, an error) shows the form as before, so accept decides.
+
+- 1ac6ec7: Organization detail: the Commerce tab's sections fold, the panels other modules add included. A folded section keeps its draft, says it holds unsaved changes, and opens on a refused field; the Save summary's link opens it before focusing the field.
+- b6755ca: Organization detail: an active organization's Overview tab opens on the panels other modules add and closes with the moderation section; one awaiting verification, blocked or rejected still opens on it, so the decision or the reason comes first. The page header shows the status read-only. An Approve leaves the section in place.
+- 8e6737d: **Breaking.** `parentId` and `path` of an organization name only the organizations the sales representative reaches, in the answers of the list, of `GET /api/v1/admin/organizations/:id` and of every write on an organization. Answers to a platform administrator, and to a representative who reaches the whole tree, do not change.
+
+  - An organization whose parent is out of reach has `parentId: null` and `parentOutOfReach: true`. A root has `parentId: null` alone.
+  - `path` leaves out the organizations out of reach, so it starts at the topmost organization the representative reaches and always ends with the organization itself.
+
+  A client that tells a root by `parentId: null`, or reads the depth or the root of the tree off `path`, checks `parentOutOfReach` first. `GET /api/v1/admin/organizations/:id/ancestors` names the organizations above that are out of reach.
+
+- 1eebf22: Requests that were accepted until now are refused with 422 when they carry a new Polish tax ID whose last digit does not match the other nine, through the HTTP routes and through the ports and Commands alike. The refusal says "Check the tax ID: the last digit does not match." at the field: at registration, in New organization (also a connector's `create`), Convert to company, Change tax ID and a new payer organization (`422 ORGANIZATION_TAX_ID_INVALID`); as the billing tax ID typed at checkout (`422 ORDER_BILLING_TAX_ID_INVALID`); and in a buyer's payer request or a payer's invitation (`422 RELATED_PAYER_TAX_ID_INVALID`). At registration and in a payer request the digit is checked from what was sent alone, before the tax ID is looked up, so the reply is the same whether a company holds that number or not. A tax ID that is already stored is never checked, nor is another country's, nor a branch's tax ID that is its parent's stored one.
+
+### Patch Changes
+
+- bf8f9f4: When a merge cannot start because a table is not declared, the notice names each table and gives a text to pass on to whoever maintains the shop, and the API answer says what to declare (#1984).
+- c2dba55: An Organization merge no longer defaults a custom field to the merged-away value when that value would be refused (`specs/223-project-value-and-parties/`): an empty survivor field marked as a web address keeps its own value by default when the merged-away record holds a value that is not an address, so the merge is not refused with `422` unless the operator chooses that value. The difference is still listed in the preview. The preview, the start and the finalize hold the same defaults, through the new `refusedCustomFieldFills`. The Organization editor hands the custom-field panel its stored values, so a web-address link follows the saved address, not the text being typed.
+
+  An operator who does choose such a value is refused as an edit would be: starting the merge answers `422 CUSTOM_FIELD_VALUE_INVALID` with one `{ path, issue }` per field instead of `500`, and no merge is recorded. A chosen value that the definitions refuse only after the start (a field marked, or the stored value changed, in between) stops the finalize with the same code as the merge's `lastErrorCode`, instead of the error's class name. The admin merge flow returns to the review step and marks each refused custom-field row with the refusal, which names the field. Every custom-field write of the module now maps the refusal through one function, `mergeOrganizationCustomFields`.
+
+  A merge stopped at the finalize with `CUSTOM_FIELD_VALUE_INVALID` is said in words on the merge's page and in the attention list (`merge.error.CUSTOM_FIELD_VALUE_INVALID`, English and Polish: change the field's settings, then resume, as the merged-away organization is frozen by then and the merge can no longer be cancelled), instead of the bare code. Reviewing another duplicate after a refused start no longer carries the refused start's marks onto its rows.
+
+- 4263807: An `afterCommit` handler is no longer told about a write that did not happen (issue #2252). When a Command changes nothing, for example an edit that sets the values already stored, the Command Bus writes no outbox row for it. Until now it wrote one with an empty `changedFields`. The `beforeCommit` hooks still run, and when one of them notes a write of its own (`noteAuditChanges`), the handlers are told as before.
+
+  **If a deployment has its own `afterCommit` handlers:** one that relied on being called for an edit without changes is not called any more. This includes `product.update`, whose documentation promised such a call. A `beforeCommit` hook on the same action still sees every such edit. No handler that ships with the platform relied on it, and rows already waiting are delivered.
+
+- afb6d87: **Breaking.** `@endora-commerce/mod-returns` no longer exports `RETURNS_DEFAULT_TIME_ZONE`. The default
+  zone is the sales channel's: read it with `salesChannelTimeZoneFor`, or take
+  `DEFAULT_SALES_CHANNEL_TIME_ZONE`, both from `@endora-commerce/contracts`.
+
+  Customers see dates in the time zone of the sales channel, set on the channel's page: in the store, in
+  e-mails, and in quote and comparison PDFs (issue #2991). `returns.time_zone` is empty by default and only
+  overrides the channel's zone. The quote PDF prints the day of the current revision, not of the download
+  (issue #3423).
+
+- b2e0ea8: A failed job of the verification e-mail keeps the error's code and SMTP status only, and is not tried again when the mail server refused the e-mail for good (#3115).
+- 8de0da1: The e-mails about a join request, the verification of an address and the approval or rejection of a company use a language the sales channel offers: the recipient's own, else the channel's default one.
+- d1d97bb: The e-mail about a new organization has a button to the organization in the admin panel, with its full address (template variable `adminUrl`). It gave only the path, `/organizations/<id>`. While `ADMIN_BASE_URL` is not set, the e-mail has no link. The variable `linkPath` stays for texts you saved yourself.
+- 22b0faa: Issue #3375: the cart in use belongs to the buyer's current organization. After a join request, an assignment or a detachment, the next cart read closes the cart of the organization the buyer left (`abandoned`, no notification) and opens one for the current organization with the same products, checked and priced again. A cart made from a quote is not carried over. A cart that is already in the wrong organization corrects itself on the next read.
+
+  - `GET /api/v1/cart` answers `previousOrganization`, `null` in every other case.
+  - An order placed from the old cart is refused with `409 VERSION_CONFLICT`, `details.code` `cart_organization_changed`.
+  - The cart history has two new actions, `closed_organization_changed` and `lines_carried_over`.
+
+  Issue #3378: the cart opened after a rejection and the restored lines are written together, so no read answers it empty first. The audit log has one `cart.lines_restored_from_rejection` entry for them instead of one more per line; the cart's own history still lists every line.
+
+- 20afdcc: Registering a company, verifying an e-mail address, setting a new password from a reset link, accepting an invitation and signing in work when the request carries the session of another customer (#3397).
+- 69ae9c6: `POST /api/v1/organizations/invitations/inspect` answers about the invitation whoever is signed in, as accepting it does (#3411). A person signed in as another company's customer now gets the form for an invitation that can still be redeemed.
+- 8440cff: The API description publishes what the routes of this module accept where they parse the request themselves, among them every route of the partner API (`/api/v1/external/*`) (#3432). What they accept and answer has not changed.
+- b8d8df5: The command palette actions _Organizations_ (`open-organizations`) and _Moderation queue_ (`open-moderation-queue`) now name both codes that open the Organizations list, `customers:read` and `customers:manage`, either of which offers them (#3603). A role holding only `customers:manage` finds both entries in the palette, as it finds the list in the sidebar.
+- dee4662: The history of an organization names a change of its cart approval limit (#3611).
+- f9916d1: The organization history uses the shared history helpers of the platform and the admin kit; what it shows is unchanged (#3627).
+- 930e959: A module's check of a setting refuses in the language of the panel (#3869). Until now a refusal under `VALIDATION_FAILED`, such as the one for the address of the privacy policy, the sender's legal name or a time zone, was answered in English. `localizableError` of `@endora-commerce/platform/http` marks an `HttpError` with a sentence of the module's own bundle, and the error envelope answers `message` in the response language. The refusal of a setting whose module is switched off is answered the same way. The status, the code and `details` stay as they were; a refusal without the mark, also one of a module outside this repository, is answered as before.
+- 4986978: Links and tokens are not kept in the delivery log: the invitation e-mail no longer passes its link as metadata, and the password-reset and newsletter confirmation e-mails are named by a digest.
+- aaabbde: Organization ids in requests are compared in one spelling.
+- 37669bb: The organization tree (`GET /api/v1/admin/organizations/:id/subtree`) and the organization pickers of the promotion and push-message rule builders hold the organizations the administrator reaches, as the documentation says. In the tree, a branch in reach below one that is not is listed under its nearest listed ancestor: its `parentId` names that ancestor and its `depth` is one more.
+- 7b2cbb3: The allowed payment methods, delivery methods and warehouses on an organization's page load separately. When one of the modules that own them was switched off, or one list could not be read, the whole section showed an error. Now the part of a module that is off is left out and its stored list is kept on Save, and a list that cannot be read says so in its own place.
+- 850f583: The organization's Commerce tab no longer shows two "no permission" errors to a role without `customers:manage`: the allowed methods and the applicable price lists, which that role may not read, are not offered.
+- 577a43f: The registration of a business checks every value of the request before the e-mail address of the first user. A valid request is answered as before.
+- 04c3b75: On the storefront's registration form, the company data fetched from the registry no longer overwrites what the buyer typed while the answer was on its way. An answer about a tax ID or a country the buyer has changed since is dropped. Changing the tax ID or the country afterwards clears the name and address that only the registry filled in, and keeps what the buyer typed.
+- b29438e: A folded `EditorSection` also opens on content carrying `data-section-attention` (exported as `SECTION_ATTENTION_ATTRIBUTE`), for a state to see on arrival that should not interrupt a screen reader the way `role="alert"` would. It opens when attention begins, not on every later change, so an operator who folds it again while the warning is still there keeps it folded. The README's _Folding sections_ states the contract.
+
+  The credit-limit summary marks its overdrawn line that way, so a folded Commerce section opens on a customer over its limit. The organization page opens the restrictions section when their write is refused without a field error.
+
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [b756dc9]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f430163]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/email-components@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

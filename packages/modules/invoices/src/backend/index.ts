@@ -186,12 +186,13 @@ export interface InvoicesCradle {
 export function registerModule(ctx: ModuleContext): void {
   // This module's bundle, for the invoice labels and line names it writes in
   // the invoice's language (issue #95). Resolved per call, so the gate stays live.
-  const translate: InvoicesTranslate = (key, language, params) =>
+  const translate: InvoicesTranslate = (key, language, params, options) =>
     lazyPort<AdminI18nTranslatePort>(ctx, 'adminI18nService').translate(
       'invoices',
       key,
       language,
       params,
+      options,
     );
   ctx.di.register({
     /**

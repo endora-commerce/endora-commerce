@@ -122,6 +122,22 @@ function rendered(mail: BuildOrderConfirmationEmailInput): { html: string; text:
 const rowsOf = (body: string): number => body.match(/Widget \d+\./g)?.length ?? 0;
 
 describe('a long order in the confirmation e-mail (#3670)', () => {
+  it.each(['ch-order-a', 'ch-order-b', null] as const)('resolves count and link wording at the order channel %s (#2444)', async (channel) => {
+    const scoped: MoreLinesTranslate = {
+      translate: async (key, _language, _params, options) => {
+        const scope = options?.channel === undefined ? 'ambient-admin' : options.channel ?? 'instance';
+        return key.endsWith('.link') ? `${scope} order link` : `orders.${key}`;
+      },
+      translatePlural: async (_key, _count, _language, _params, options) => {
+        const scope = options?.channel === undefined ? 'ambient-admin' : options.channel ?? 'instance';
+        return `${scope} remaining orders`;
+      },
+    };
+    const expected = channel ?? 'instance';
+    const result = await resolveOrderMoreLines(2, 'en', scoped, channel, URL_OF_ORDER);
+    expect(result).toEqual({ text: `${expected} remaining orders`, linkText: `${expected} order link`, url: URL_OF_ORDER });
+  });
+
   it('shows a company 100 lines as it did, with no sentence', async () => {
     expect(await moreFor(100, false)).toBeNull();
     const { html, text } = rendered(input(100, null));

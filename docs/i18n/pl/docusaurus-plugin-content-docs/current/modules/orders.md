@@ -244,6 +244,9 @@ pokazuje aktualny koszyk, a kupujący może złożyć zamówienie ponownie.
   zamówienie, najwyżej 10 sekund. Dodany produkt trafia wtedy do następnego koszyka. Po 10 sekundach zmiana jest odrzucana
   z `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) i nic nie zostaje zapisane. Odczyt koszyka
   nigdy nie czeka.
+- **Wiele zamówień jednocześnie** jest składanych po kolei. Zamówienie, które czekało 10 sekund, jest
+  odrzucane z `409 VERSION_CONFLICT` (`details.code: 'checkout_busy'`): nic nie zostało zamówione
+  ani pobrane, koszyk się nie zmienił, a kupujący może spróbować ponownie.
 
 ## Co kasa zachowuje po odrzuconym zamówieniu
 

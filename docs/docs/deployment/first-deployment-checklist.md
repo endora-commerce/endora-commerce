@@ -712,6 +712,33 @@ large one, and do not switch it off: `BACKEND_RATE_LIMIT_DISABLED` is for load t
 states your value. If it still states 1000, look for a warning about `BACKEND_RATE_LIMIT_MAX`
 in the backend's log: a value that is not a positive whole number is not used.
 
+### G5. Size the database connection pool
+
+**Why.** Each backend process opens at most 10 PostgreSQL connections unless you say otherwise.
+Orders and quote requests made from carts may use at most 60 % of them at the same time, so the
+rest of the shop always has some. An order that waits longer than 10 seconds is refused with
+"try again in a moment", and any request that waits longer than 20 seconds for a connection is
+answered `503 DATABASE_BUSY`.
+
+**Do (engineer).** Count the backend processes: every web and every worker container, on every
+host. Multiply by the pool size. The result has to stay below `max_connections` of PostgreSQL,
+100 by default, with about 10 left for migrations, backups and administration. Four processes
+with 20 connections each need 80:
+
+```bash
+DATABASE_POOL_MAX=20
+```
+
+The default is right for a first deployment. Raise it when buyers read that the shop is very busy
+or the log shows `DATABASE_BUSY`, and look first for slow queries: a larger pool does not make
+them faster. Do not go below 3; the backend warns about it on every start.
+
+`compose.prod.yml` has to pass the variable to the backend container. A file made before 0.118.0
+does not: add `DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-}` beside `BACKEND_RATE_LIMIT_MAX`.
+
+**Verify.** `select count(*) from pg_stat_activity where datname = current_database()` stays below
+your total while the shop is in use.
+
 ---
 
 ## Deliberately not on this list

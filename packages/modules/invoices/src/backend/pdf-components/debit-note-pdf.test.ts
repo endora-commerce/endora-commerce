@@ -5,7 +5,7 @@ import { serializerCompiler, validatorCompiler } from '@fastify/type-provider-zo
 import { describe, expect, it, vi } from 'vitest';
 import type { DebitNote } from '@endora-commerce/contracts';
 import { fillPlaceholders, type InvoicesTranslate } from '../invoices-prose.js';
-import { labelsAtIssue } from '../document/issued-labels.js';
+import { labelsAtIssue, type StoredInvoiceLabels } from '../document/issued-labels.js';
 import { registerInvoicesAdminRoutes, type InvoicesAdminDeps } from '../routes.admin.js';
 import { DEBIT_NOTE_LABEL_KEYS, debitNoteDefinition, renderDebitNotePdf } from './debit-note-pdf.js';
 
@@ -75,6 +75,25 @@ function texts(node: unknown, out: string[] = []): string[] {
 }
 
 describe('the debit note PDF (#2787, PR 3)', () => {
+  it('reads missing labels on the note channel in both languages, without leaking between renders (#2444)', async () => {
+    const channelA = '22222222-0000-4000-8000-0000000000a1';
+    const channelB = '22222222-0000-4000-8000-0000000000b1';
+    const scoped: InvoicesTranslate = async (key, language, params, options) => {
+      if (key !== 'pdf.label.seller') return translate(key, language, params);
+      const scope = options?.channel === undefined ? 'ambient-admin' : options.channel ?? 'instance';
+      return `${scope} ${language} seller`;
+    };
+    const note = { ...NOTE, primaryLanguage: 'pl-PL', secondaryLanguage: 'en-US' };
+    const render = async (channel: string | null, labels: StoredInvoiceLabels | null = null) =>
+      texts(await debitNoteDefinition({ ...note, salesChannelId: channel }, { translate: scoped, labels }));
+
+    expect(await render(channelA)).toContain(`${channelA} pl seller / ${channelA} en seller`);
+    expect(await render(channelB)).toContain(`${channelB} pl seller / ${channelB} en seller`);
+    expect(await render(null)).toContain('instance pl seller / instance en seller');
+    expect(await render(channelA, { primary: { 'pdf.label.seller': 'Original seller' }, secondary: {} }))
+      .toContain('Original seller / ' + `${channelA} en seller`);
+  });
+
   it('prints the day it is dated, and the UTC one for a note without it (#3424)', async () => {
     const late = { ...NOTE, issuedAt: '2026-12-31T23:30:00.000Z' };
     expect(texts(await debitNoteDefinition({ ...late, issuedOn: '2027-01-01' }, { translate })).join('\n')).toContain('2027-01-01');

@@ -1,4 +1,4 @@
-import type { TranslationLanguage } from '@endora-commerce/contracts';
+import type { TranslateOptions, TranslationLanguage } from '@endora-commerce/contracts';
 import {
   fillPlaceholders,
   invoicesProse,
@@ -21,8 +21,9 @@ export async function labelsAtIssue(
   translate: InvoicesTranslate | undefined,
   languages: { readonly primary: TranslationLanguage; readonly secondary: TranslationLanguage | null },
   keys: readonly InvoicesProseKey[] = INVOICE_PDF_LABEL_KEYS,
+  options?: TranslateOptions,
 ): Promise<StoredInvoiceLabels> {
-  const read = (language: TranslationLanguage) => invoicesProseTable(translate, keys, language);
+  const read = (language: TranslationLanguage) => invoicesProseTable(translate, keys, language, options);
   return {
     primary: await read(languages.primary),
     secondary: languages.secondary === null ? null : await read(languages.secondary),
@@ -50,7 +51,8 @@ export async function printedLabel(
   key: InvoicesProseKey,
   language: TranslationLanguage,
   params?: ProseParams,
+  options?: TranslateOptions,
 ): Promise<string> {
   const label = stored?.[key];
-  return typeof label === 'string' ? fillPlaceholders(label, params) : invoicesProse(translate, key, language, params);
+  return typeof label === 'string' ? fillPlaceholders(label, params) : invoicesProse(translate, key, language, params, options);
 }
