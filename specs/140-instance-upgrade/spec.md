@@ -81,7 +81,9 @@ its own services, then upgraded to `0.101.1` the way a user would.
   needs is dropped with the entries of FR-004 and reported, so the install resolves it again. A
   range the instance itself declares that cannot give what the target needs is a refusal under
   FR-005, naming the file and the command; so is an `overrides` or catalog entry that holds the
-  peer back, naming the entry. A peer **newer** than the target asks for is the
+  peer back, naming the entry. An optional peer counts there only when the instance has the
+  library: a package of the release was given it, or a manifest declares it. A lockfile below
+  `lockfileVersion` 9.0 (pnpm 8 or older) cannot be judged and is refused. A peer **newer** than the target asks for is the
   operator's choice and stays (issue #4027: `web-push` moved a major in 0.118.0, every upgraded
   instance kept the old one, and the run stopped at `migrate` with its packages already moved).
 - **FR-013** `--finish`, which is the CLI of the release moved **to**, judges the install again
