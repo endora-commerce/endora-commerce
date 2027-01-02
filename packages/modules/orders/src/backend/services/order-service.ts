@@ -738,7 +738,7 @@ export class OrderService {
     | (() => PaymentAdapterRegistryPort | null)
     | undefined;
   private readonly statusGraph:
-    | ((options?: { reload?: boolean }) => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has'>>)
+    | ((options?: { reload?: boolean }) => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has' | 'isTerminal'>>)
     | undefined;
   private readonly creditAvailability: CreditAvailabilityReadPort | undefined;
   private readonly shippingAdaptersAccessor:
@@ -887,7 +887,7 @@ export class OrderService {
        * (issue #3976). `reload` reads the graph past the per-process cache,
        * which nothing invalidates across processes.
        */
-      statusGraph?: (options?: { reload?: boolean }) => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has'>>;
+      statusGraph?: (options?: { reload?: boolean }) => Promise<Pick<OrderStatusGraph, 'canTransition' | 'has' | 'isTerminal'>>;
       /** Whether an organization has credit at all, for the same order. */
       creditAvailability?: CreditAvailabilityReadPort;
       log?: PlatformLogger;
@@ -1329,16 +1329,46 @@ export class OrderService {
    *
    * A status the cached graph lacks is looked for once more past the cache
    * before the order falls back to `new`: the graph is cached per process and
-   * another process may have just added it.
+   * another process may have just added it. A status the cached graph holds is
+   * read again when the order is written ({@link placeableStatus}).
+   *
+   * A final status falls back to `new` too: the save refuses one as the pending
+   * status, but a method saved before it did would otherwise place its orders
+   * straight into it, past the transitions that move stock and credit.
    */
   private async resolvePendingStatus(ref: string | undefined): Promise<Order['status'] | undefined> {
     if (!ref) return undefined;
     if (this.statusGraph) {
-      const known =
-        (await this.statusGraph()).has(ref) || (await this.statusGraph({ reload: true })).has(ref);
-      if (!known) return undefined;
+      let graph = await this.statusGraph();
+      if (!graph.has(ref)) graph = await this.statusGraph({ reload: true });
+      if (!graph.has(ref) || graph.isTerminal(ref)) return undefined;
     }
     return ref as Order['status'];
+  }
+
+  /**
+   * Issue #3976 — the status a new order is written in, read again on the
+   * placement's own transaction: the graph a process keeps says nothing of a
+   * delete made in another, and an order placed in a deleted status cannot be
+   * moved afterwards. A status gone by now falls back to `new`, as a pending
+   * status the graph lacks does.
+   *
+   * The row is read `for key share`, which a delete's row lock waits for, and
+   * `deleteStatus` takes that lock before it counts the orders in the status:
+   * a delete and a placement at the same moment cannot both win. One waits
+   * for the other's commit, and then either the order starts in `new` or the
+   * delete is refused because an order is in the status.
+   *
+   * The initial status is never deleted, and without a graph wired (a
+   * hand-built placement rig) there is nothing to read it against.
+   */
+  private async placeableStatus(tx: EntityManager, status: Order['status']): Promise<Order['status']> {
+    if (status === ORDER_STATUS_INITIAL || !this.statusGraph) return status;
+    const rows = (await tx.execute(
+      `select 1 from "order_statuses" where "code" = ? for key share`,
+      [status],
+    )) as unknown[];
+    return rows.length > 0 ? status : ORDER_STATUS_INITIAL;
   }
 
   /**
@@ -3208,7 +3238,11 @@ export class OrderService {
             'orders: an order with nothing to pay keeps its pending status; the lifecycle has no way to the success status',
           );
         }
-        const placedStatus = nothingToPay ? (settledStatus ?? pendingStatus) : pendingStatus;
+        // Issue #3976 — read again when the order is written, so a status deleted meanwhile is not used.
+        const placedStatus = await this.placeableStatus(
+          tx,
+          nothingToPay ? (settledStatus ?? pendingStatus) : pendingStatus,
+        );
 
         // Sales channel — resolved once above (request channel preferred, the
         // system default otherwise) so the stamped channel matches the one used
@@ -3773,7 +3807,8 @@ export class OrderService {
             orderId: order.id,
             organizationId: order.organizationId,
             salesChannelId: order.salesChannelId,
-            from: pendingStatus,
+            // A pending status gone by the time the order was written was never the order's.
+            from: placedStatus === ORDER_STATUS_INITIAL ? ORDER_STATUS_INITIAL : pendingStatus,
             to: placedStatus,
             actor: { kind: 'system', source: 'payment' },
             businessId: order.businessId,

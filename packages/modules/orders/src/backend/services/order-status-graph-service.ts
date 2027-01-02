@@ -1,3 +1,4 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ERROR_CODES } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
@@ -228,7 +229,16 @@ export class OrderStatusGraphService {
 
   async deleteStatus(code: string): Promise<void> {
     await this.#audited('order_status.delete', code, async (em) => {
-      const status = await em.findOne(OrderStatus, { code });
+      // Issue #3976 — the row is taken before the orders in the status are
+      // counted. A placement holds the status it writes until it commits, so a
+      // delete at the same moment waits for it and then counts its order: a
+      // delete and a placement cannot both win. Only inside the Command, which
+      // is a transaction; the bare path is a read rig that never deletes.
+      const status = await em.findOne(
+        OrderStatus,
+        { code },
+        this.commandBus ? { lockMode: LockMode.PESSIMISTIC_WRITE } : {},
+      );
       if (!status) throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Status "${code}" not found.`);
       if (code === ORDER_STATUS_INITIAL || status.isInitial) {
         throw new HttpError(409, ERROR_CODES.ORDER_STATUS_NOT_DELETABLE, 'The initial status cannot be deleted.', {
