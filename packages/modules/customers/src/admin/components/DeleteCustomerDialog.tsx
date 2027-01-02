@@ -28,7 +28,13 @@ export function DeleteCustomerDialog({
   onDeleted,
 }: DeleteCustomerDialogProps): ReactNode {
   const t = useTranslation('customers');
-  const { tPlural } = useTranslationContext();
+  const { tPlural, t: translate } = useTranslationContext();
+  // Issue #3998 — a module by the name the Modules screen shows, from its own bundle; its id only when
+  // no bundle names it.
+  const moduleName = (moduleId: string): string => {
+    const label = translate(moduleId, 'module.name');
+    return label === `${moduleId}.module.name` || label === '' ? moduleId : label;
+  };
   const keeping = useConsentProofKeeping(customerId);
   const message = t('detail.confirm.delete.message', { name, email });
   return (
@@ -56,7 +62,7 @@ export function DeleteCustomerDialog({
       questionsMissing={(modules) =>
         modules === null
           ? t('detail.confirm.delete.questionsLate')
-          : t('detail.confirm.delete.questionsMissing', { modules: modules.join(', ') })
+          : t('detail.confirm.delete.questionsMissing', { modules: modules.map(moduleName).join(', ') })
       }
       actionLabel={t('detail.confirm.delete.part')}
       action={() => apiClient.delete(`/api/v1/admin/customers/${customerId}`).then(() => undefined)}

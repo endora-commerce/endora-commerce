@@ -695,7 +695,10 @@ faktury. PDF faktury jest drukowany w językach faktury (zobacz *Języki faktury
 
 Na fakturze w dwóch językach każda etykieta jest drukowana w obu, `Data wystawienia / Issue date`,
 a w tabelach drugi język stoi w osobnym wierszu pod pierwszym, mniejszym drukiem: w nagłówkach kolumn,
-nazwach pozycji i jednostkach. Tekst taki sam w obu językach jest drukowany raz. Kwota słownie i format liczb są w języku głównym. Etykieta wpisana
+nazwach pozycji i jednostkach. Tekst taki sam w obu językach jest drukowany raz. Kwota słownie i format liczb są w języku głównym. Kwota słownie jest zapisywana po polsku, gdy
+językiem głównym jest polski, a dla każdego innego po angielsku, i nie zmienia jej ekran Tłumaczenia:
+liczbę zapisuje się słowami według gramatyki języka, a nie gotowym zwrotem, więc każdy język wymaga
+własnych reguł na platformie. Etykieta wpisana
 w szablonie jest drukowana tak, jak ją wpisano. Bloki uwag i stopki mają pole *Tekst w drugim języku*,
 drukowany pod ich tekstem tylko na fakturze w dwóch językach; wpisana stopka bez niego jest drukowana
 sama. Domyślna stopka podaje swoje zdanie w obu językach, a wiersz z danymi sprzedawcy raz.

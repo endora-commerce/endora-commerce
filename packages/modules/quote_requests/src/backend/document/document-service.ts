@@ -20,7 +20,7 @@ import {
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
-  makeSendDocumentCommand,
+  sendQuoteDocument,
   assertSharedForSend,
   makeSetDocumentTemplateCommand,
   type DocumentCommandDeps,
@@ -262,42 +262,41 @@ export class QuoteRequestDocumentService {
     }
     const { quote, data } = rendered;
     const message = body.message?.trim() ? body.message.trim() : null;
-    const outcome = await this.deps.commandBus.run(
-      makeSendDocumentCommand(
-        {
-          quoteRequestId: id,
-          sendId: randomUUID(),
-          pdf: {
-            bytes: rendered.result.bytes,
-            fileName: rendered.fileName,
-            templateId: rendered.result.templateId,
-            templateName: rendered.templateName,
-          },
-          language: rendered.language,
-          salesChannelId: quote.salesChannelId ?? null,
-          recipients: body.recipients,
-          message,
-          roleLabel: ctx.roleLabel,
-          ...(options.source !== undefined ? { source: options.source } : {}),
-          ...(options.extensions ? { extensions: options.extensions } : {}),
-          // Nested, as the e-mail's `{{var quote.number}}` directives read them.
-          variables: {
-            quote: {
-              number: quote.businessId,
-              validUntil: formatQuoteDate(
-                quote.expiresAt?.toISOString() ?? null,
-                rendered.language,
-                await this.deps.timeZone(quote.salesChannelId ?? null),
-              ),
-            },
-            customer: { name: data.buyer.customerName ?? '' },
-            salesRep: { name: data.salesRep?.name ?? '', email: data.salesRep?.email ?? '' },
-            channel: { name: data.channel?.name ?? '' },
-            message: message ?? '',
-          },
+    const outcome = await sendQuoteDocument(
+      this.deps.commandBus,
+      {
+        quoteRequestId: id,
+        sendId: randomUUID(),
+        pdf: {
+          bytes: rendered.result.bytes,
+          fileName: rendered.fileName,
+          templateId: rendered.result.templateId,
+          templateName: rendered.templateName,
         },
-        this.commandDeps(),
-      ),
+        language: rendered.language,
+        salesChannelId: quote.salesChannelId ?? null,
+        recipients: body.recipients,
+        message,
+        roleLabel: ctx.roleLabel,
+        ...(options.source !== undefined ? { source: options.source } : {}),
+        ...(options.extensions ? { extensions: options.extensions } : {}),
+        // Nested, as the e-mail's `{{var quote.number}}` directives read them.
+        variables: {
+          quote: {
+            number: quote.businessId,
+            validUntil: formatQuoteDate(
+              quote.expiresAt?.toISOString() ?? null,
+              rendered.language,
+              await this.deps.timeZone(quote.salesChannelId ?? null),
+            ),
+          },
+          customer: { name: data.buyer.customerName ?? '' },
+          salesRep: { name: data.salesRep?.name ?? '', email: data.salesRep?.email ?? '' },
+          channel: { name: data.channel?.name ?? '' },
+          message: message ?? '',
+        },
+      },
+      this.commandDeps(),
     );
     return {
       sent: outcome.sent,

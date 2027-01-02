@@ -13,7 +13,9 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
-    "test": "vitest run"
+    "test": "vitest run",
+    "puck:record": "PUCK_MODE=record vitest run --config vitest.puck.config.ts",
+    "puck:compare": "PUCK_MODE=compare vitest run --config vitest.puck.config.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

@@ -149,7 +149,9 @@ raz.
 
 - **Wyślij potwierdzenie ponownie** na karcie próbuje od razu, na przykład po naprawieniu ustawień e-maili. Potrzebne
   jest uprawnienie do edycji zwrotów.
-- **Pokaż treść do samodzielnego wysłania** podaje potwierdzenie w języku klienta. Gdy nie da się go wysłać — adres jest
+- **Pokaż treść do samodzielnego wysłania** podaje potwierdzenie po polsku klientowi, którego językiem jest polski,
+  a każdemu innemu po angielsku. To brzmienie tego pisma dostarczane z platformą, więc nie zmienia go ani ekran
+  Tłumaczenia, ani edycja e-maila. Gdy nie da się go wysłać — adres jest
   błędny albo został usunięty — skopiuj je lub wydrukuj i wyślij klientowi samodzielnie. Prawo wymaga, aby konsument je
   otrzymał.
 

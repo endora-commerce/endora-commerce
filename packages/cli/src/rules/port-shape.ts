@@ -514,10 +514,10 @@ function parse(file: string, text: string): ts.SourceFile {
  * What a port's doc block declares.
  *
  * `containers` is **a list**, not one name, because a published shape may have
- * more than one provider: `OrderStatusRegistry` is registered by
- * `payment_methods` as `paymentOrderStatusRegistry` and by `delivery_methods`
- * as `shippingOrderStatusRegistry`, in the same words, and the interface is
- * declared once precisely so the two cannot drift. A doc block naming only the
+ * more than one provider — as `OrderStatusRegistry` had until issue #3976,
+ * registered by `payment_methods` as `paymentOrderStatusRegistry` and by
+ * `delivery_methods` as `shippingOrderStatusRegistry`, in the same words, the
+ * interface declared once precisely so the two could not drift. A doc block naming only the
  * first left the second unpublished, and signal 3 below reported the consumer
  * that resolved it. Empty means the block carries the marker but no parseable
  * name.

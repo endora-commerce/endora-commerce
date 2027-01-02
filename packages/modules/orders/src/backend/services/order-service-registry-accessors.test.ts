@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import type {
-  OrderStatusRegistry,
   PaymentAdapterRegistryPort,
   ShippingAdapterRegistryPort,
 } from '@endora-commerce/contracts';
@@ -8,8 +7,12 @@ import { OrderService } from './order-service.js';
 import type { OrderEventBus, OrderServiceNeighbourPorts } from './order-service.js';
 
 /**
- * The three registries this module reads from `payment_methods` and
+ * The two registries this module reads from `payment_methods` and
  * `delivery_methods` are held as accessors and resolved per read (D-228).
+ *
+ * There were three until issue #3976: the payment-status registry went, because
+ * the status a method names is this module's own to judge, against its own
+ * graph (`order-service.pending-status.test.ts`).
  *
  * Two defects sat under one line of wiring. `orders`' plugin body invoked
  * `options.paymentAdapterRegistry()` and its two siblings at the top of the
@@ -24,7 +27,7 @@ import type { OrderEventBus, OrderServiceNeighbourPorts } from './order-service.
  * one `captured-registration` cannot see because that rail keys on the
  * lexical read.
  *
- * All three names are declared `degrades-without` in this module's manifest,
+ * Both names are declared `degrades-without` in this module's manifest,
  * whose definition already obliges the reader to check presence before it
  * reads. These assertions are about the *holding*: that nothing is resolved
  * when the service is built, and that the answer is the container's at the
@@ -40,7 +43,6 @@ import type { OrderEventBus, OrderServiceNeighbourPorts } from './order-service.
 
 type RegistryView = {
   readonly paymentAdapters: PaymentAdapterRegistryPort | undefined;
-  readonly orderStatusRegistry: OrderStatusRegistry | undefined;
   readonly shippingAdapters: ShippingAdapterRegistryPort | undefined;
 };
 
@@ -50,7 +52,6 @@ const neighbours = {
 
 const buildService = (paymentDeps: {
   paymentAdapters?: () => PaymentAdapterRegistryPort | null;
-  orderStatusRegistry?: () => OrderStatusRegistry | null;
   shippingAdapters?: () => ShippingAdapterRegistryPort | null;
 }): RegistryView =>
   new OrderService(
@@ -65,15 +66,13 @@ const buildService = (paymentDeps: {
   ) as unknown as RegistryView;
 
 describe('OrderService registry accessors', () => {
-  it('resolves none of the three while the service is being built', () => {
+  it('resolves neither while the service is being built', () => {
     const paymentAdapters = vi.fn(() => null);
-    const orderStatusRegistry = vi.fn(() => null);
     const shippingAdapters = vi.fn(() => null);
 
-    buildService({ paymentAdapters, orderStatusRegistry, shippingAdapters });
+    buildService({ paymentAdapters, shippingAdapters });
 
     expect(paymentAdapters).toHaveBeenCalledTimes(0);
-    expect(orderStatusRegistry).toHaveBeenCalledTimes(0);
     expect(shippingAdapters).toHaveBeenCalledTimes(0);
   });
 
@@ -85,7 +84,6 @@ describe('OrderService registry accessors', () => {
     expect(() =>
       buildService({
         paymentAdapters: throwing,
-        orderStatusRegistry: throwing,
         shippingAdapters: throwing,
       }),
     ).not.toThrow();
@@ -110,16 +108,13 @@ describe('OrderService registry accessors', () => {
   it('reads `null` as the no-registry path an omitted accessor already took', () => {
     const absent = buildService({
       paymentAdapters: () => null,
-      orderStatusRegistry: () => null,
       shippingAdapters: () => null,
     });
     const unwired = buildService({});
 
     expect(absent.paymentAdapters).toBeUndefined();
-    expect(absent.orderStatusRegistry).toBeUndefined();
     expect(absent.shippingAdapters).toBeUndefined();
     expect(unwired.paymentAdapters).toBeUndefined();
-    expect(unwired.orderStatusRegistry).toBeUndefined();
     expect(unwired.shippingAdapters).toBeUndefined();
   });
 });

@@ -52,8 +52,8 @@ export const manifest = defineModuleManifest({
   // covered the quick-order surfaces too while this module hosted them; T139
   // separated the two, so this now switches shopping lists and nothing else.
   // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
-  // subscriber and the daily pass are gated by presence, so an erasure that falls due while this
-  // module is off waits for its next pass after it is switched on again.
+  // subscriber and the daily job are gated by presence, so while this module is off the platform
+  // runs its erasure pass once a day (`ctx.erasurePass`, issue #3915).
   activation: { settingCode: 'shopping_lists.enabled', default: true, keepsPersonalDataWhileOff: true },
   /** Issue #3942 — run from `customer_account.anonymized.v1` and a daily pass, with no field set behind it. */
   erasureActions: ['shopping_list.erase_for_account'],

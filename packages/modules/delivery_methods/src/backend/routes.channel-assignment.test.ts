@@ -84,6 +84,7 @@ async function rig(options: {
     },
     resolveAuditActor: () => ({ actorAdminUserId: 'admin-1' }),
     countShipmentsForMethod: async () => 0,
+    orderStatuses: async () => null,
   } as unknown as DeliveryMethodsAdminDeps;
 
   await registerDeliveryMethodsAdminRoutes(app, deps);

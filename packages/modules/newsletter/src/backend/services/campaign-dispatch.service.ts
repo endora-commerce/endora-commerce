@@ -325,6 +325,7 @@ export class NewsletterCampaignDispatchService {
       this.deps.resolveDefaultChannelId,
     );
     const rendered = await this.deps.content.render({
+      mailingId: campaign.id,
       subject: campaign.subject,
       content: campaign.content,
       ...(branded.accentColor !== undefined ? { accentColor: branded.accentColor } : {}),

@@ -80,6 +80,8 @@ export function AttachmentField({
   const localize = useLocalizedPath();
   const [enhanced, setEnhanced] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
+  // Issue #4010 — the files kept from a refused attempt can be removed as a file attached now can.
+  const [keptRows, setKeptRows] = useState(kept);
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => setEnhanced(true), []);
 
@@ -205,12 +207,25 @@ export function AttachmentField({
         {hint ? <>{hint} </> : null}
         {t('returns.attachments.hint')}
       </p>
-      {kept.length > 0 ? (
+      {keptRows.length > 0 ? (
         <ul className="text-[13px]">
-          {kept.map((k) => (
-            <li key={k.uploadId}>
+          {keptRows.map((k) => (
+            <li key={k.uploadId} className="flex flex-wrap items-center gap-2">
               <input type="hidden" name={`${prefix}keepUpload`} value={k.uploadId} />
-              {k.filename} · {t('returns.attachments.alreadyAttached')}
+              <UploadDetails prefix={prefix} uploadId={k.uploadId} name={k.filename} type={type} />
+              <span>
+                {k.filename === '' ? t('returns.attachments.alreadyAttached') : `${k.filename} · ${t('returns.attachments.alreadyAttached')}`}
+              </span>
+              {enhanced ? (
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm min-h-touch min-w-touch justify-center"
+                  aria-label={format(t('returns.attachments.remove'), { name: k.filename === '' ? t('returns.attachments.alreadyAttached') : k.filename })}
+                  onClick={() => setKeptRows((current) => current.filter((r) => r.uploadId !== k.uploadId))}
+                >
+                  ×
+                </button>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -226,7 +241,8 @@ export function AttachmentField({
                 <progress max={1} value={row.progress} aria-label={format(t('returns.attachments.uploading'), { name: row.name })} />
               ) : row.state === 'attached' ? (
                 <span>
-                  <input type="hidden" name={`${prefix}uploadId`} value={row.uploadId} />✓ {t('returns.attachments.attached')}
+                  <input type="hidden" name={`${prefix}uploadId`} value={row.uploadId} />
+                  <UploadDetails prefix={prefix} uploadId={row.uploadId!} name={row.name} type={type} />✓ {t('returns.attachments.attached')}
                 </span>
               ) : (
                 <span role="alert" className="b2b-auth__error m-0">{row.message}</span>
@@ -261,5 +277,18 @@ export function AttachmentField({
         ) : null}
       </p>
     </div>
+  );
+}
+
+/**
+ * Issue #4010 — the name and type posted beside an upload id, so a refused attempt shows the file back by
+ * its name under this field.
+ */
+function UploadDetails({ prefix, uploadId, name, type }: { prefix: string; uploadId: string; name: string; type: ReturnAttachmentType }): ReactNode {
+  return (
+    <>
+      <input type="hidden" name={`${prefix}uploadName.${uploadId}`} value={name} />
+      <input type="hidden" name={`${prefix}uploadType.${uploadId}`} value={type} />
+    </>
   );
 }

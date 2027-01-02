@@ -4,7 +4,7 @@ import { ApiError, apiClient } from '@endora-commerce/admin-kit/lib';
 import { Button, Label, Select } from '@endora-commerce/admin-kit/ui';
 import { ModalDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { orderStatusName } from '../lib/status-name.js';
+import { orderStatusName } from '@endora-commerce/contracts';
 
 interface StatusDef {
   code: string;

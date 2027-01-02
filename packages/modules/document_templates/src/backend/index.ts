@@ -105,6 +105,7 @@ export function registerModule(ctx: ModuleContext): void {
             declarations: documentBlockDeclarations,
             // `assets_library` is non-deactivatable; read per call, never captured.
             assets: lazyPort<AssetReadPort>(ctx, 'assetReadPort'),
+            salesChannels: lazyPort<SalesChannelResolutionPort>(ctx, 'salesChannelResolutionPort'),
             translator,
             // Kernel registration: no module edge.
             timeZone: (salesChannelId) =>

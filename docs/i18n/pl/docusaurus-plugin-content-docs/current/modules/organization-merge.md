@@ -61,6 +61,7 @@ zapisane:
 | Duplikat jest w drzewie powyżej organizacji, która zostaje | Scal je w odwrotnym kierunku albo najpierw przenieś jedną z nich. |
 | Organizacje należą do różnych drzew | Najpierw przenieś jedną do drzewa drugiej, potem scal. |
 | Inne scalanie obejmuje już jeden z rekordów | Poczekaj na jego zakończenie albo wznów je, jeśli wymaga uwagi. |
+| Limity kredytowe są w różnych walutach | Poczekaj, aż zamówienia niespłacone na limicie duplikatu zostaną opłacone albo anulowane. |
 | **Tego scalania nie można rozpocząć** | Zobacz niżej. |
 
 ### Gdy wartość zostaje odrzucona {#when-a-value-is-refused}
@@ -142,7 +143,7 @@ organizacji* na stronie dokumentacji danego obszaru.
 | Zapytania ofertowe | Przechodzą; wygrywają zasady zapytań organizacji, która zostaje. |
 | Faktury | Przechodzą; wystawione dokumenty się nie zmieniają. |
 | Rejestr faktur | Wygrywają mapowania klienta organizacji, która zostaje, brakujące są przejmowane; mapowania dokumentów przechodzą; historia wysyłek pozostaje. |
-| Limity kredytowe | Wygrywa limit organizacji, która zostaje; rezerwacje i zasilenia przechodzą i mogą go przekroczyć. |
+| Limity kredytowe | Wygrywa limit organizacji, która zostaje; rezerwacje i zasilenia przechodzą i mogą go przekroczyć. Niespłacone zamówienie na limicie duplikatu w innej walucie blokuje rozpoczęcie. |
 | Powiązani płatnicy | Powiązania i wnioski przechodzą; powiązanie między tymi dwiema jest odwoływane. |
 | Cenniki | Odbiorcy są łączeni; wygrywa ustawienie wyświetlania cen organizacji, która zostaje. |
 | Promocje | Przechodzą; liczniki wykorzystania na organizację są sumowane. |

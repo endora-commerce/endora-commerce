@@ -30,13 +30,14 @@ import {
   type MethodSalesChannelOptions,
 } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, InlineStatus, Input, Label, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useInlineStatus, DecimalInput } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import {
   paymentMethodsClient,
   type AdminPaymentMethod,
   type OrderStatusOption,
 } from '../api/payment-methods-client.js';
 import { resolveAdminPaymentMethodRenderer } from '../renderers/registry.js';
+import { isDeletedOrderStatus, OrderStatusSelect } from '../components/OrderStatusSelect.js';
 
 const KINDS = ['bank_transfer', 'pickup', 'credit_limit', 'gateway'] as const;
 
@@ -72,7 +73,9 @@ export function PaymentMethodsPage(): ReactNode {
   const highlight = searchParams.get('highlight');
   const highlightedRow = useRef<HTMLTableRowElement | null>(null);
   const [rows, setRows] = useState<AdminPaymentMethod[]>([]);
-  const [orderStatuses, setOrderStatuses] = useState<OrderStatusOption[]>([]);
+  // `null`: the list could not be read (issue #3976) — the pickers are disabled
+  // and the stored codes shown as they are; the list of methods still loads.
+  const [orderStatuses, setOrderStatuses] = useState<OrderStatusOption[] | null>([]);
   const [adapters, setAdapters] = useState<string[]>([]);
   const [currencies, setCurrencies] = useState<CurrencyOptions>({ kind: 'loading' });
   const [load, setLoad] = useState<ListPageLoad>({ kind: 'loading' });
@@ -122,7 +125,7 @@ export function PaymentMethodsPage(): ReactNode {
       try {
         const [methods, statuses, adapterKeys] = await Promise.all([
           paymentMethodsClient.list(),
-          paymentMethodsClient.orderStatuses(),
+          paymentMethodsClient.orderStatuses().catch(() => null),
           paymentMethodsClient.adapters().catch(() => [] as string[]),
         ]);
         setRows(methods);
@@ -363,6 +366,7 @@ export function PaymentMethodsPage(): ReactNode {
                         </Badge>
                       )}
                       <AvailabilityNote method={r} />
+                      <DeletedStatusNote method={r} orderStatuses={orderStatuses} />
                     </div>
                   </TableCell>
                   {canWrite ? (
@@ -428,21 +432,55 @@ export function PaymentMethodsPage(): ReactNode {
  */
 function AvailabilityNote({ method }: { method: AdminPaymentMethod }): ReactNode {
   const t = useTranslation('core');
+  const { t: translate } = useTranslationContext();
   const { availability } = method;
   if (availability.available) return null;
+  // Issue #3998 — the module by the name the Modules screen shows, from its
+  // own bundle; its id only when no bundle names it.
+  const moduleName = (moduleId: string): string => {
+    const name = translate(moduleId, 'module.name');
+    return name === `${moduleId}.module.name` || name === '' ? moduleId : name;
+  };
 
   const reason =
     availability.ownerModule === null
       ? t('legacyMethods.availability.noAdapter', { adapter: method.adapter })
       : availability.ownerPresence?.platformState === 'installed'
-        ? t('legacyMethods.availability.moduleOff', { module: availability.ownerModule })
-        : t('legacyMethods.availability.moduleUnavailable', { module: availability.ownerModule });
+        ? t('legacyMethods.availability.moduleOff', { module: moduleName(availability.ownerModule) })
+        : t('legacyMethods.availability.moduleUnavailable', { module: moduleName(availability.ownerModule) });
 
   return (
     <span className="flex flex-col items-start gap-1">
       <Badge variant="warning">{t('legacyMethods.availability.unavailable')}</Badge>
       <span className="text-xs text-muted-foreground">{reason}</span>
     </span>
+  );
+}
+
+/**
+ * Issue #3976 — the method names an order status the shop has since deleted.
+ * A payment then cannot move its order there; the form says which field, and
+ * the upgrade note's query lists every such method. And (review of #3976) a
+ * method whose pending status is terminal: an order placed with it starts in
+ * a final status, skipping what the transitions into it do.
+ */
+function DeletedStatusNote({
+  method,
+  orderStatuses,
+}: {
+  method: AdminPaymentMethod;
+  orderStatuses: OrderStatusOption[] | null;
+}): ReactNode {
+  const tm = useTranslation('payment_methods');
+  const stale = [method.statusOnPending, method.statusOnSuccess, method.statusOnFailure].some((code) =>
+    isDeletedOrderStatus(code, orderStatuses),
+  );
+  const terminalPending = (orderStatuses ?? []).some((s) => s.code === method.statusOnPending && s.isTerminal);
+  return (
+    <>
+      {stale ? <Badge variant="warning">{tm('methods.orderStatus.deletedInList')}</Badge> : null}
+      {terminalPending ? <Badge variant="warning">{tm('methods.orderStatus.terminalPendingInList')}</Badge> : null}
+    </>
   );
 }
 
@@ -481,15 +519,17 @@ function UpsertDialog({
   adapters: string[];
   onSubmit: (input: UpsertFormValue) => Promise<void>;
   onClose: () => void;
-  orderStatuses: OrderStatusOption[];
+  orderStatuses: OrderStatusOption[] | null;
   salesChannels: MethodSalesChannelOptions;
   currencies: CurrencyOptions;
   onRetryCurrencies: () => Promise<void>;
 }): ReactNode {
   const t = useTranslation('core');
+  const tm = useTranslation('payment_methods');
   const formId = useId();
   const errorId = `${formId}-error`;
   const currencyNoteId = `${formId}-currency-note`;
+  const statusHelpId = `${formId}-status-help`;
   const isEdit = initial !== null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -555,18 +595,17 @@ function UpsertDialog({
     label: string,
     value: string,
     setValue: (v: string) => void,
+    refuseTerminal = false,
   ): ReactNode => (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Select id={id} value={value} onChange={(e): void => setValue(e.target.value)}>
-        <option value="">—</option>
-        {orderStatuses.map((s) => (
-          <option key={s.code} value={s.code}>
-            {s.label}
-          </option>
-        ))}
-      </Select>
-    </div>
+    <OrderStatusSelect
+      id={id}
+      label={label}
+      value={value}
+      onChange={setValue}
+      statuses={orderStatuses}
+      emptyLabel="—"
+      refuseTerminal={refuseTerminal}
+    />
   );
 
   return (
@@ -719,10 +758,18 @@ function UpsertDialog({
           />
         </div>
         {/* The three order-status mappings are one decision, so they are one group (Chunking). */}
-        <fieldset className="space-y-3">
+        <fieldset className="space-y-3" aria-describedby={statusHelpId}>
           <legend className="text-sm font-medium">{t('legacyMethods.payment.statusGroup')}</legend>
+          <p id={statusHelpId} className="text-sm text-muted-foreground">
+            {tm('methods.orderStatus.help')}
+          </p>
+          {orderStatuses === null ? (
+            <Alert>
+              <AlertDescription>{tm('methods.orderStatus.unavailable')}</AlertDescription>
+            </Alert>
+          ) : null}
           <div className="grid gap-4 md:grid-cols-2">
-            {statusSelect('pmsop', t('legacyMethods.fields.statusOnPending'), statusOnPending, setStatusOnPending)}
+            {statusSelect('pmsop', t('legacyMethods.fields.statusOnPending'), statusOnPending, setStatusOnPending, true)}
             {statusSelect('pmsos', t('legacyMethods.fields.statusOnSuccess'), statusOnSuccess, setStatusOnSuccess)}
             {statusSelect('pmsof', t('legacyMethods.fields.statusOnFailure'), statusOnFailure, setStatusOnFailure)}
           </div>

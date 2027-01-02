@@ -17,7 +17,6 @@ import { OrderService, type OrderEventBus } from '../../../../packages/modules/o
 
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
 
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 
@@ -60,7 +59,6 @@ describe('placeOrder — business Order ID + nextAction (feature 036)', () => {
         // at a figure nobody configured.
         resolveTaxRate: async () => 0.23,
         paymentAdapters: () => registry,
-        orderStatusRegistry: () => new EnumOrderStatusRegistry(),
         // Prefix/suffix resolvers stand in for the SettingsService-backed ones.
         businessId: createBusinessIdGenerator({
           resolvePrefix: async () => 'ORD-',

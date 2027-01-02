@@ -149,3 +149,40 @@ describe('OrderStatusGraph.assertValid', () => {
     ).toThrow(OrderStatusConfigError);
   });
 });
+
+/**
+ * Issue #3976 — a payment or shipment whose configured status could not be set
+ * leaves an internal note on the order, **unless the order is already further
+ * on**: a delayed webhook must not report an order an operator has already
+ * advanced past payment as "stuck".
+ */
+describe('OrderStatusGraph.hasMovedPast (#3976)', () => {
+  const graph = buildDefaultGraph();
+
+  it('is true when the configured lifecycle leads from the target to the current status', () => {
+    expect(graph.hasMovedPast('shipment_sent', 'paid')).toBe(true);
+    expect(graph.hasMovedPast('processing', 'pending')).toBe(true);
+  });
+
+  it('is true when the current status is terminal', () => {
+    expect(graph.hasMovedPast('completed', 'shipment_sent')).toBe(true);
+    expect(graph.hasMovedPast('cancelled', 'paid')).toBe(true);
+  });
+
+  it('is false when the order has not got there — the target lies ahead or off the path', () => {
+    expect(graph.hasMovedPast('new', 'shipment_sent')).toBe(false);
+    expect(graph.hasMovedPast('pending', 'shipment_ready')).toBe(false);
+  });
+
+  it('does not count a path through on_hold, which reaches every status and is no progress', () => {
+    // paid → on_hold → new exists as two configured edges; an order in `new` is
+    // not "past" a payment's `paid` because of it.
+    expect(graph.hasMovedPast('new', 'paid')).toBe(false);
+    // An order held is held, not further on.
+    expect(graph.hasMovedPast('on_hold', 'paid')).toBe(false);
+  });
+
+  it('is false for a target the graph does not hold', () => {
+    expect(graph.hasMovedPast('paid', 'no_such_status')).toBe(false);
+  });
+});

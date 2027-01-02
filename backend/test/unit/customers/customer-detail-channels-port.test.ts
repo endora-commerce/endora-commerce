@@ -83,6 +83,8 @@ function readPort(
     salesChannelIdsForCustomer,
     findStatusDefinition:
       unreachable('findStatusDefinition') as unknown as OrderReadPort['findStatusDefinition'],
+    listStatusDefinitions:
+      unreachable('listStatusDefinitions') as unknown as OrderReadPort['listStatusDefinitions'],
     isTerminal: unreachable('isTerminal') as unknown as OrderReadPort['isTerminal'],
     listPurchasesOfProductForCustomer:
       unreachable('listPurchasesOfProductForCustomer') as unknown as OrderReadPort['listPurchasesOfProductForCustomer'],

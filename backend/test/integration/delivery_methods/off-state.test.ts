@@ -47,6 +47,8 @@ describe('delivery_methods — off state [integration]', () => {
         '/api/v1/delivery-methods',
         // Admin: the catalog screen and its writes.
         { url: '/api/v1/admin/delivery-methods', cookies: ADMIN },
+        // The form's own order-status list (review of #3976).
+        { url: '/api/v1/admin/delivery-methods/order-statuses', cookies: ADMIN },
         {
           method: 'PUT',
           url: '/api/v1/admin/delivery-methods/off-state-probe',
@@ -90,6 +92,28 @@ describe('delivery_methods — off state [integration]', () => {
       platformState: 'installed',
       activated: true,
     });
+  });
+
+  /**
+   * Review of issue #3976 — the delivery form's status list is this module's
+   * own route. It was `payment_methods`' `GET /api/v1/admin/order-statuses`,
+   * so switching `payment_methods` off left the delivery form with no status
+   * to choose from.
+   */
+  it('keeps the delivery form\'s order-status list with payment_methods switched off', async () => {
+    registryCache.__setEnabledForTesting(ALL_IDS, { deactivated: ['payment_methods'] });
+    try {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: '/api/v1/admin/delivery-methods/order-statuses',
+        cookies: ADMIN,
+      });
+      expect(res.statusCode).toBe(200);
+      const codes = (res.json() as { data: Array<{ code: string }> }).data.map((s) => s.code);
+      expect(codes).toEqual(expect.arrayContaining(['new', 'shipment_sent', 'cancelled']));
+    } finally {
+      registryCache.__setEnabledForTesting(ALL_IDS);
+    }
   });
 
   it('leaves the stored catalog intact — off is not uninstall', async () => {

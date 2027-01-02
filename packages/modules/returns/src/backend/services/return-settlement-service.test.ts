@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { CorrectiveInvoiceInput, OrderReturnContextPort } from '@endora-commerce/contracts';
 import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
+import { HttpError } from '@endora-commerce/platform/http';
 import { ReturnSettlementService, type ReturnSettlementServiceDeps } from './return-settlement-service.js';
 import { settledReturnLine } from '../domain/refund-math.js';
 
@@ -713,7 +714,7 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
       awaitingFirstInvoice: vi.fn(async () => false),
       vatInvoiceIssuer: vi.fn(async () => null),
       // Issue #2903 — no earlier attempt left anything behind.
-      refundMethods: { methodsWithoutConsent: vi.fn(async () => null), assertAllowed: vi.fn(async () => {}) },
+      refundMethods: { methodsWithoutConsent: vi.fn(async () => null), assertAllowed: vi.fn(async () => {}), paidOutBy: vi.fn(async () => 'hand') },
       attempts: { withoutDecision: vi.fn(async () => null), moneyState: vi.fn(async () => 'not_recorded'), unanswered: vi.fn(() => []), refundUnconfirmed: vi.fn(async () => null), reportedAfterStatement: vi.fn(async () => null), canAsk: vi.fn(() => true), noMoneyAsked: vi.fn(async () => true) },
       commandBus: {
         run: vi.fn(async (cmd: { action: string; run: (ctx: unknown) => Promise<{ result: unknown; after: unknown }> }) => {
@@ -937,6 +938,86 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
       const { service, deps } = settled();
       await settle(service, DAMAGES);
       expect(deps.debitNote.validateNoNoteForReturn).not.toHaveBeenCalled();
+    });
+
+    // Issue #4006 — the preview names the seller data the note needs, as the settlement would refuse it.
+    describe('the preview of a settlement with damages (#4006)', () => {
+      const preview = (service: ReturnSettlementService, lines: Array<Record<string, unknown>>) =>
+        service.preview(CASE_ID, {
+          resolutionType: 'refund',
+          refundPaymentMethodId: 'eeeeeeee-0000-4000-8000-000000000006',
+          lines: lines.map((l, i) => ({ returnCaseItemId: `ffffffff-0000-4000-8000-00000000000${i}`, approvedRefundAmount: 10, ...l })),
+        } as never);
+      const sellerMissing = () =>
+        new HttpError(422, 'INVOICE_SELLER_DATA_MISSING', 'Seller data missing', { setting: 'invoices.seller.company_data', fields: [] });
+
+      it('lists the missing seller data, and issues nothing', async () => {
+        const { service, deps } = settled();
+        deps.debitNote.validateForReturn.mockRejectedValue(sellerMissing());
+        const figures = await preview(service, DAMAGES);
+        expect(figures.missing).toEqual([{ code: 'seller_data' }]);
+        expect(figures.withheld).toBe(2);
+        expect(deps.debitNote.issueForReturn).not.toHaveBeenCalled();
+        expect(deps.paymentRefund.refund).not.toHaveBeenCalled();
+        expect(deps.commandBus.run).not.toHaveBeenCalled();
+      });
+
+      it('lists nothing when the seller data is there', async () => {
+        const { service } = settled();
+        expect((await preview(service, DAMAGES)).missing).toEqual([]);
+      });
+
+      it('does not ask about the seller without damages, nor while invoices is absent', async () => {
+        const fee = settled();
+        fee.deps.debitNote.validateForReturn.mockRejectedValue(sellerMissing());
+        expect((await preview(fee.service, [{ approvedRefundAmount: 8, deductionReason: 'Opened' }, {}])).missing).toEqual([]);
+        expect(fee.deps.debitNote.validateForReturn).not.toHaveBeenCalled();
+
+        const absent = settled();
+        absent.deps.debitNoteAvailable.mockReturnValue(false);
+        absent.deps.debitNote.validateForReturn.mockRejectedValue(sellerMissing());
+        expect((await preview(absent.service, DAMAGES)).missing).toEqual([]);
+        expect(absent.deps.debitNote.validateForReturn).not.toHaveBeenCalled();
+      });
+
+      it('lets a switched-off invoices met while asking answer as a presence refusal', async () => {
+        const { service, deps } = settled();
+        deps.debitNote.validateForReturn.mockRejectedValue(new ModuleDisabledError('invoices'));
+        await expect(preview(service, DAMAGES)).rejects.toBeInstanceOf(ModuleDisabledError);
+      });
+
+      it('leaves any other refusal of the note to the settlement', async () => {
+        const { service, deps } = settled();
+        deps.debitNote.validateForReturn.mockRejectedValue(new HttpError(422, 'DEBIT_NOTE_AMOUNT_CHANGED', 'Changed'));
+        expect((await preview(service, DAMAGES)).missing).toEqual([]);
+      });
+
+      /** A first attempt that recorded its decision and stopped at the refund, so the next one repeats it. */
+      async function repeated() {
+        const s = settled();
+        s.deps.paymentRefund.refund.mockRejectedValueOnce(new Error('Gateway timed out'));
+        await expect(settle(s.service, DAMAGES)).rejects.toThrow('Gateway timed out');
+        expect(s.rc['settlementDecision']).toBeTruthy();
+        s.deps.debitNote.validateForReturn.mockReset();
+        s.deps.debitNote.validateForReturn.mockRejectedValue(sellerMissing());
+        return s;
+      }
+
+      it('asks nothing of the seller on a repeat whose money has moved: the settlement goes on and leaves the note failed', async () => {
+        const { service, rc, deps } = await repeated();
+        deps.attempts.moneyState.mockResolvedValue('moved');
+        expect((await preview(service, DAMAGES)).missing).toEqual([]);
+
+        deps.debitNote.issueForReturn.mockRejectedValue(sellerMissing());
+        await settle(service, DAMAGES);
+        expect(rc).toMatchObject({ debitNoteOutcome: 'failed', debitNoteId: null });
+      });
+
+      it('still lists the seller data on a repeat whose money has not moved, which the settlement refuses', async () => {
+        const { service } = await repeated();
+        expect((await preview(service, DAMAGES)).missing).toEqual([{ code: 'seller_data' }]);
+        await expect(settle(service, DAMAGES)).rejects.toMatchObject({ code: 'INVOICE_SELLER_DATA_MISSING' });
+      });
     });
   });
 });

@@ -172,5 +172,9 @@ amounts they were written with.
 
 The organization that stays keeps its own credit limit; if it has none, it takes the
 duplicate's. Open reservations and return top-ups move to its exposure, which may take it over
-its limit: the merge preview warns about that, and the merge is not refused for it. See *Merging
+its limit: the merge preview warns about that, and the merge is not refused for it.
+
+If both have a limit and the two are in different currencies, the merge is refused while an order is
+still owed on the duplicate's limit: amounts are neither converted nor added. Merge once those orders
+are paid or cancelled. Reservations already settled stay on the duplicate's limit. See *Merging
 duplicate organizations* in the Organizations documentation.

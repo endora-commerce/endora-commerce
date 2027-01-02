@@ -95,3 +95,18 @@ it('a transactional preview keeps the reason of its own, and gets no added line'
     'New drills are here',
   );
 });
+
+/** Issue #2520 — the preview reads the footer from the edited language's bundle, as the send does. */
+it('says the wording set on the Translations screen', () => {
+  const core = {
+    'emailComponents.newsletterFooter.reason': 'Sie haben unseren Newsletter abonniert.',
+    'emailComponents.defaultFooter.unsubscribe': 'Abmelden',
+  };
+  const preview = (context: 'newsletter' | 'email', messages: Record<string, string>): string =>
+    textOf(
+      buildPreviewHtml(CAMPAIGNS['the default footer block'] as never, [], '', {}, EMBEDS, 'de-DE', {}, context, undefined, false, messages),
+    );
+  expect(preview('newsletter', core)).toContain('Sie haben unseren Newsletter abonniert.');
+  expect(preview('newsletter', core)).toContain('Abmelden');
+  expect(preview('email', { 'emailComponents.defaultFooter.reason': 'Automatische Nachricht.' })).toContain('Automatische Nachricht.');
+});
