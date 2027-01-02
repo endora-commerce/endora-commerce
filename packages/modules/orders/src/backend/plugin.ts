@@ -19,6 +19,7 @@ import {
   type PromotionUsageFinalizer,
 } from './services/order-service.js';
 import { OrderStatusGraphService } from './services/order-status-graph-service.js';
+import type { OrderStatusReferenceFinder } from './services/order-status-reference-registry.js';
 import { OrderTransitionService } from './services/order-transition-service.js';
 import type { OrderStockSettings } from './services/order-stock-settings.js';
 import { applyStatusAsOutcome } from './services/order-status-outcome.js';
@@ -302,6 +303,11 @@ export interface OrdersModuleOptions {
    */
   paymentAdapterRegistry: () => PaymentAdapterRegistryPort | null;
   shippingAdapterRegistry: () => ShippingAdapterRegistryPort | null;
+  /**
+   * Issue #3976 — this module's own `orderStatusReferenceRegistry`, asked before
+   * an order status is deleted. The registry answers only present contributors.
+   */
+  orderStatusReferences: OrderStatusReferenceFinder;
   /**
    * Feature 026 — optional gate that refuses cart-line-add, place-order, and
    * RFQ-submit when the Customer's Organization is not `active`. Threaded
@@ -614,7 +620,11 @@ export function commerceModule(options: OrdersModuleOptions) {
     // run after the status has flushed: the engine records it in the
     // transaction that writes the status and `transitionEffects` runs it
     // (`specs/142-order-transition-atomicity/`).
-    const orderStatusGraphService = new OrderStatusGraphService(options.emFactory, options.commandBus);
+    const orderStatusGraphService = new OrderStatusGraphService(
+      options.emFactory,
+      options.commandBus,
+      options.orderStatusReferences,
+    );
     const orderTransitionService = new OrderTransitionService(
       options.emFactory,
       options.eventBus,

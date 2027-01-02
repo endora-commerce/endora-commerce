@@ -819,7 +819,9 @@ export const manifest = defineModuleManifest({
     { code: 'ORDER_PAYMENT_STATUS_TRANSITION_NOT_ALLOWED', tokens: ['payment_refunded', 'payment_not_paid', 'payment_not_refunded', 'payment_refund_recorded'] },
     // Issue #3765 — a returned overpayment is not recorded.
     { code: 'ORDER_OVERPAYMENT_RETURN_REFUSED', tokens: ['nothing_owed', 'more_than_owed', 'future_date'] },
-    { code: 'ORDER_STATUS_IN_USE' },
+    // Issue #3976 — the token `methods` is a status payment or delivery methods move
+    // orders to (`orderStatusReferenceRegistry`); orders in the status carry none.
+    { code: 'ORDER_STATUS_IN_USE', tokens: ['methods'] },
     { code: 'ORDER_INTAKE_LINES_REFUSED' },
     { code: 'ORDER_INTAKE_BUSY' },
     // Issue #3898 — the screen that settles the stock of orders sent before the 0.118.0 upgrade.

@@ -102,6 +102,17 @@ export const manifest = defineModuleManifest({
         'the absent state is a composition that never installed it.',
     },
     {
+      moduleId: 'orders',
+      name: 'orderStatusReferenceRegistry',
+      kind: 'contributes-to',
+      reason:
+        'Issue #3976 — a push, from this module’s contribution-only boot hook, of the source that ' +
+        'answers which delivery methods move orders to a status, so `orders` refuses to delete one a method ' +
+        'names (`409 ORDER_STATUS_IN_USE`). Nothing is read back: the registry asks only sources whose ' +
+        'module is effectively present. Not `dependencies`: configuring a delivery method needs no order, ' +
+        'and `orders` is non-deactivatable.',
+    },
+    {
       moduleId: 'shipments',
       name: 'shipmentUsagePort',
       kind: 'degrades-without',

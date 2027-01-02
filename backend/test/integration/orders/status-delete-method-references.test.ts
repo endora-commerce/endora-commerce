@@ -164,8 +164,16 @@ describe('deleting an order status a payment or delivery method names (issue #39
         code: 'methods',
         statusCode: code,
         methodCount: 2,
-        methodCodes: `${payment.code}, ${delivery.code}`,
+        methodCodes: `${delivery.code}, ${payment.code}`,
         references: [
+          {
+            moduleId: 'delivery_methods',
+            recordType: 'delivery_method',
+            id: delivery.id,
+            code: delivery.code,
+            name: { en: 'Issue 3976 courier' },
+            field: 'statusOnFailure',
+          },
           {
             moduleId: 'payment_methods',
             recordType: 'payment_method',
@@ -182,17 +190,9 @@ describe('deleting an order status a payment or delivery method names (issue #39
             name: { en: 'Issue 3976 transfer', pl: 'Przelew 3976' },
             field: 'statusOnSuccess',
           },
-          {
-            moduleId: 'delivery_methods',
-            recordType: 'delivery_method',
-            id: delivery.id,
-            code: delivery.code,
-            name: { en: 'Issue 3976 courier' },
-            field: 'statusOnFailure',
-          },
         ],
       });
-      expect(error.message).toBe(IN_USE_METHODS[language](code, `${payment.code}, ${delivery.code}`));
+      expect(error.message).toBe(IN_USE_METHODS[language](code, `${delivery.code}, ${payment.code}`));
       expect(await statusExists(code)).toBe(true);
     });
   });

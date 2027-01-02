@@ -2095,6 +2095,57 @@ export interface OrderStatusDefinitionRecord {
   isTerminal: boolean;
 }
 
+/**
+ * Issue #3976 — one field of one record that names an order status as the one
+ * an order is moved to: a payment method's `statusOnSuccess`, a delivery
+ * method's `statusOnFailure`. What an {@link OrderStatusReferenceSource}
+ * answers.
+ */
+export interface OrderStatusReferenceHit {
+  /** The kind of record, in the contributor's words: `payment_method`, `delivery_method`. */
+  recordType: string;
+  id: string;
+  code: string;
+  /** The record's own names keyed by language, as stored (`en`, `pl`, `default`, …). */
+  name: Record<string, string>;
+  /** The record's field that names the status, e.g. `statusOnSuccess`. */
+  field: string;
+}
+
+/** A contributor's answer: the records it owns that name a status. */
+export interface OrderStatusReferenceSource {
+  /** Every field of every record naming `statusCode`, one hit each; `[]` for none. */
+  findReferences(statusCode: string): Promise<OrderStatusReferenceHit[]>;
+}
+
+/**
+ * A hit as `orders` answers it — attributed to the module that contributed its
+ * source. The items of `details.references` on a `409 ORDER_STATUS_IN_USE`
+ * whose `details.code` is `methods`.
+ */
+export interface OrderStatusInUseReference extends OrderStatusReferenceHit {
+  moduleId: string;
+}
+
+/**
+ * Container name: `orderStatusReferenceRegistry`. Owner: `orders`.
+ *
+ * Issue #3976 — who still names an order status as the one an order is moved
+ * to. A contribution registry: `payment_methods` and `delivery_methods` push a
+ * source from a contribution-only boot hook and declare `contributes-to`;
+ * `orders` walks it before deleting a status and refuses the delete
+ * (`409 ORDER_STATUS_IN_USE`, token `methods`) while any source answers a hit.
+ *
+ * It enumerates only sources whose contributing module is effectively present:
+ * a module that is off behaves as if never installed, so its records hold no
+ * status. A record that comes back naming a status deleted meanwhile is refused
+ * on its next save and never moves an order there (an internal order note says
+ * why), so skipping it loses nothing that cannot be repaired.
+ */
+export interface OrderStatusReferenceRegistryPort {
+  register(source: OrderStatusReferenceSource, contributorModuleId: string): void;
+}
+
 /** The admin order list's filter set. Page and page size are required. */
 export interface OrderListQuery {
   status?: string[] | undefined;

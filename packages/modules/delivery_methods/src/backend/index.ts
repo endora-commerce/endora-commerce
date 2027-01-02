@@ -5,6 +5,7 @@ import type {
   DeliveryMethodReadPort,
   OrderReadPort,
   OrderStatusDefinitionRecord,
+  OrderStatusReferenceRegistryPort,
   ShipmentUsagePort,
 } from '@endora-commerce/contracts';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
@@ -19,6 +20,7 @@ import {
   registerDeliveryMethodsPublicRoutes,
 } from './routes.js';
 import { shippingAdapterRegistry } from './services/registry-singleton.js';
+import { deliveryMethodOrderStatusReferences } from './services/order-status-reference-source.js';
 import { DeliveryMethodReadService } from './services/delivery-method-read-port.js';
 import { ShippingMethodEligibilityService } from './services/shipping-method-eligibility.js';
 import { makeShipmentUsageCounter } from './services/shipment-usage-guard.js';
@@ -104,6 +106,21 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.onBoot(() => {
     const { salesChannelBridgeRegistry } = ctx.cradle<DeliveryMethodsCradle>();
     for (const bridge of salesChannelBridges) salesChannelBridgeRegistry.register(bridge);
+  });
+
+  /**
+   * Issue #3976 — this module's answer to `orders`' *"who moves orders to this
+   * status?"*, so a status a delivery method names is not deleted from under it.
+   * A **contribution** hook: it pushes one inert source into `orders`' ungated
+   * `orderStatusReferenceRegistry` and carries no presence probe; the registry
+   * asks only contributors that are effectively present (D-39's skip, stated at
+   * the class), and a composition without `orders` drops the push.
+   */
+  ctx.onBoot(() => {
+    lazyPort<OrderStatusReferenceRegistryPort>(ctx, 'orderStatusReferenceRegistry').register(
+      deliveryMethodOrderStatusReferences(() => ctx.cradle<DeliveryMethodsCradle>().emFactory()),
+      'delivery_methods',
+    );
   });
 
   ctx.di.register({

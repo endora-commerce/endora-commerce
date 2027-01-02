@@ -35,14 +35,15 @@ const COURIER: OrderStatusReferenceHit = {
 };
 
 describe('OrderStatusReferenceRegistry', () => {
-  it('answers every contributor’s references to a status, each attributed to its module', async () => {
+  it('answers every contributor’s references to a status, each attributed to its module, by module', async () => {
     const registry = new OrderStatusReferenceRegistry();
     registry.register(source({ packed: [TRANSFER] }), 'payment_methods');
     registry.register(source({ packed: [COURIER] }), 'delivery_methods');
 
+    // Ordered by module, not by the order the modules booted in.
     expect(await registry.findReferences('packed')).toEqual([
-      { moduleId: 'payment_methods', ...TRANSFER },
       { moduleId: 'delivery_methods', ...COURIER },
+      { moduleId: 'payment_methods', ...TRANSFER },
     ]);
     expect(await registry.findReferences('other')).toEqual([]);
   });

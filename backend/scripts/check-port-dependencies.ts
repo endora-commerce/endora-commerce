@@ -1121,6 +1121,11 @@ export const CONTRIBUTION_POLICY_STATED: Readonly<Record<string, 'skip' | 'honou
   // switched-off source offers no rating order and the listing answers in its default order
   // (issue #2678). Nothing is stored, so nothing is dropped.
   'catalog:catalogListingRatingSourceRegistry': 'skip',
+  // Skipped, though it guards a delete (issue #3976): `OrderStatusReferenceRegistry.findReferences`
+  // asks only present contributors, as the class states. Unlike the reference registries above,
+  // deleting the status under a switched-off module's method loses nothing: the method shows the
+  // status as deleted, cannot be saved with it, and moves no order to it.
+  'orders:orderStatusReferenceRegistry': 'skip',
   // Skipped: a surface, and the worked example of the split the class writes
   // down — `get`, `resolve` and `list` answer as if an absent owner's adapter
   // were not registered, while `entry`, `ownerOf` and `listAll` stay

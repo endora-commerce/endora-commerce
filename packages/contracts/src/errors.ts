@@ -612,7 +612,12 @@ export const ERROR_CODES = {
   ORDER_STATUS_TERMINAL_HAS_TRANSITIONS: 'ORDER_STATUS_TERMINAL_HAS_TRANSITIONS',
   /** 409 — the initial (token `initial`) or a system (token `system`) status is not deleted. */
   ORDER_STATUS_NOT_DELETABLE: 'ORDER_STATUS_NOT_DELETABLE',
-  /** 409 — orders are in the status, so it is not deleted (`details.statusCode`, `orderCount`). */
+  /**
+   * 409 — the status is in use, so it is not deleted: orders are in it
+   * (`details.statusCode`, `orderCount`), or payment or delivery methods move
+   * orders to it (token `methods`, issue #3976: `details.statusCode`,
+   * `methodCount`, `methodCodes`, `references` — `OrderStatusInUseReference[]`).
+   */
   ORDER_STATUS_IN_USE: 'ORDER_STATUS_IN_USE',
   /**
    * 409 — the order's payment status may not move to the one asked for (issue

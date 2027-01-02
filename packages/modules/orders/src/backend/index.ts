@@ -126,6 +126,7 @@ import type { OrderService } from './services/order-service.js';
 import { orderListScopeFor, type OrderListService } from './services/order-list-service.js';
 import type { OrderTransitionService } from './services/order-transition-service.js';
 import type { OrderStatusGraphService } from './services/order-status-graph-service.js';
+import { OrderStatusReferenceRegistry } from './services/order-status-reference-registry.js';
 import { OrderCommandService } from './services/order-command-port.js';
 import type { OrderCommentService } from './services/order-comment-service.js';
 import { settleOrderStock } from './services/order-stock-settlement.js';
@@ -298,6 +299,8 @@ export interface OrdersCradle {
   readonly orderTransitionServiceAccessor: () => OrderTransitionService | null;
   /** Issue #277 — the per-order claim on the GA4 `purchase` conversion. */
   readonly orderPurchaseConversion: PurchaseConversionService;
+  /** Issue #3976 — who names an order status; contributed to by the two method modules. */
+  readonly orderStatusReferenceRegistry: OrderStatusReferenceRegistry;
   /** Issue #3642 — the buyer's checkout choices kept after a refused placement, in Redis. */
   readonly checkoutDraftStore: CheckoutDraftStore;
   /**
@@ -494,6 +497,21 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.register({
     orderPurchaseConversion: ctx
       .asFunction(({ emFactory }: OrdersCradle) => new PurchaseConversionService(emFactory))
+      .singleton(),
+  });
+
+  /**
+   * Issue #3976 — who still names an order status as the one an order is moved
+   * to. A **contribution registry**, and a plain `di.register` on purpose (the
+   * `urlAddressSourceRegistry` precedent): `payment_methods` and
+   * `delivery_methods` push a source each from a contribution-only boot hook,
+   * and this module imports neither. The presence of each contributor is
+   * answered at enumeration, through the kernel's effective state; the policy
+   * is stated at the class.
+   */
+  ctx.di.register({
+    orderStatusReferenceRegistry: ctx
+      .asFunction(() => new OrderStatusReferenceRegistry((moduleId) => effectiveState.isPresent(moduleId)))
       .singleton(),
   });
 
@@ -929,6 +947,10 @@ export function registerModule(ctx: ModuleContext): void {
               effectiveState.isPresent('delivery_methods')
                 ? cradle().shippingAdapterRegistry
                 : null,
+            // Issue #3976 — this module's own registry, read per delete.
+            orderStatusReferences: {
+              findReferences: (statusCode) => cradle().orderStatusReferenceRegistry.findReferences(statusCode),
+            },
             mailer: lazyPort<OrdersCradle['emailMailer']>(ctx, 'emailMailer'),
             confirmationRenderers,
             getTransactionalEmailSender: () => cradle().transactionalEmailSenderAccessor(),
