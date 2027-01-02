@@ -30,6 +30,8 @@ function project(over: Partial<MergeableProject> & { id: string }): MergeablePro
 describe('projectMergeRefusals', () => {
   it('refuses a merge into itself before anything else (FR-090)', () => {
     expect(projectMergeRefusals(null, null, { survivorId: P, loserId: P })).toEqual([{ code: 'RECORD_MERGE_SAME_RECORD' }]);
+    const id = 'abcdef00-0000-4000-8000-00000000000a';
+    expect(projectMergeRefusals(null, null, { survivorId: id, loserId: id.toUpperCase() })).toEqual([{ code: 'RECORD_MERGE_SAME_RECORD' }]);
   });
 
   it('refuses a missing or already merged Project on either side', () => {

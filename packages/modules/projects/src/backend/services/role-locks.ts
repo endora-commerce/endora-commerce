@@ -25,7 +25,8 @@ import { HttpError } from '@endora-commerce/platform/http';
  * Command's transaction commits or rolls back, so a caller MUST be inside one.
  */
 export function roleLockKey(roleId: string): string {
-  return `projects.role:${roleId}`;
+  // One key per Role, whatever letter case the id arrived in.
+  return `projects.role:${roleId.toLowerCase()}`;
 }
 
 /** The Role delete's side: exclusive, before its "in use" check. */
