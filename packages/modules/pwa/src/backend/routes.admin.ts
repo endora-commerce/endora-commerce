@@ -7,7 +7,6 @@
 import multipart from '@fastify/multipart';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { generateVAPIDKeys } from 'web-push';
 import { z } from 'zod';
 import {
   PWA_PERMISSIONS,
@@ -29,6 +28,7 @@ import type { PwaConfigResolver } from './services/pwa-config-resolver.js';
 import { PwaIconInvalid, type PwaIconService } from './services/pwa-icon-service.js';
 import type { PushSubscriptionService } from './services/push-subscription-service.js';
 import type { PushMessageService } from './services/push-message-service.js';
+import { generateVAPIDKeys } from './services/providers/web-push.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
 export interface AdminAuditContext {
