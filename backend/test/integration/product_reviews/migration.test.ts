@@ -262,6 +262,7 @@ describe('product_reviews schema (data-model §§1–4)', () => {
       skip_reason: optional(varchar(32)),
       due_at: required(timestamp),
       sent_at: optional(timestamp),
+      sending_since: optional(timestamp),
       created_at: required(timestamp, 'now()'),
       updated_at: required(timestamp, 'now()'),
     });

@@ -14,18 +14,22 @@ import {
   type ProductReviewRequestSkipReason,
   type TransactionalEmailSender,
   type TransactionalEmailStatePort,
+  type TransactionalSendOutcome,
 } from '@endora-commerce/contracts';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import { rethrowIfModuleDisabled, type SalesChannelResolutionPort } from '@endora-commerce/platform/kernel';
 import {
+  REQUEST_CLAIM_MS,
+  claimReviewRequestCommand,
   closeReviewRequestCommand,
+  releaseReviewRequestCommand,
   type ReviewRequestCloseOutcome,
   type ReviewRequestDecision,
 } from '../commands/review-request-close.command.js';
 import { REVIEW_REQUEST_EMAIL_CODE } from '../email-templates/transactional-defaults.js';
 import { keptLines, paymentCounts, type PurchaseVerificationDeps } from './purchase-verification.service.js';
 import { ProductReview } from '../entities/product-review.entity.js';
-import type { ProductReviewRequest } from '../entities/product-review-request.entity.js';
+import { ProductReviewRequest } from '../entities/product-review-request.entity.js';
 
 /**
  * The due review requests, one e-mail each (`specs/215-product-reviews/` FR-060 – FR-062, research R-14).
@@ -79,6 +83,14 @@ interface SweepRun {
   readonly addresses: Map<string, string | null>;
 }
 
+/** What is to be written of a request, and the consent its e-mail was sent under. */
+interface Delivery {
+  readonly decision: ReviewRequestDecision | 'taken';
+  /** Whether this sweep holds the request: it did since just before the e-mail. */
+  readonly claimed?: boolean;
+  readonly consentId?: string;
+}
+
 const skipped = (reason: ProductReviewRequestSkipReason): ReviewRequestDecision => ({
   status: 'skipped',
   reason,
@@ -105,7 +117,7 @@ export class ReviewRequestService {
     for await (const id of this.#eachDue(now)) {
       if (handled >= REQUEST_SWEEP_LIMIT || run.mailOff || !this.deps.isPresent()) break;
       try {
-        const outcome = await this.deps.commandBus.run(closeReviewRequestCommand(id, (request) => this.#deliver(request, now, run)));
+        const outcome = await this.#handle(id, now, run);
         report[outcome] += 1;
         if (outcome !== 'postponed' && outcome !== 'taken') handled += 1;
       } catch (error) {
@@ -146,70 +158,94 @@ export class ReviewRequestService {
       .execute(
         `select "id" from "product_review_requests"
           where "status" = 'scheduled' and "due_at" <= ?
+            and ("sending_since" is null or "sending_since" <= ?)
             ${after === null ? '' : 'and ("due_at", "id") > (select "due_at", "id" from "product_review_requests" where "id" = ?)'}
           order by "due_at", "id" limit ${limit}`,
-        after === null ? [now] : [now, after],
+        [now, new Date(Date.now() - REQUEST_CLAIM_MS), ...(after === null ? [] : [after])],
       )) as Array<{ id: string }>;
     return rows.map((row) => row.id);
   }
 
-  async #deliver(request: ProductReviewRequest, now: Date, run: SweepRun): Promise<ReviewRequestDecision> {
+  /** Decides, sends and closes one request, each on its own: what happens after the e-mail is out cannot undo its record. */
+  async #handle(id: string, now: Date, run: SweepRun): Promise<ReviewRequestCloseOutcome> {
+    const request = await this.deps.emFactory().findOne(ProductReviewRequest, { id, status: 'scheduled' });
+    if (request === null) return 'taken';
+    const { decision, claimed = false, consentId } = await this.#deliver(request, now, run);
+    if (decision === 'taken') return 'taken';
+    if (decision.status === 'postponed') return 'postponed';
+    const close = () => this.deps.commandBus.run(closeReviewRequestCommand(id, decision, claimed));
+    const outcome = await close().catch((error: unknown) => {
+      rethrowIfModuleDisabled(error);
+      // The e-mail is out: one write that fails is no reason to send it again.
+      if (decision.status !== 'sent') throw error;
+      return close();
+    });
+    if (consentId !== undefined) await this.#recordOnConsent(consentId, id);
+    return outcome;
+  }
+
+  async #deliver(request: ProductReviewRequest, now: Date, run: SweepRun): Promise<Delivery> {
     const { customerAccountId, salesChannelId } = request;
     const channel = await this.deps.channels().getById(salesChannelId);
-    if (channel === null || !(await this.deps.requestsOffered(salesChannelId))) return skipped('disabled');
+    if (channel === null || !(await this.deps.requestsOffered(salesChannelId))) return { decision: skipped('disabled') };
     const consents = this.deps.consents();
     const consented = await consents.activeAmong([customerAccountId], PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, salesChannelId);
-    if (!consented.has(customerAccountId)) return skipped('no_consent');
-    if (now.getTime() - request.dueAt.getTime() > REQUEST_LATE_AFTER_MS) return skipped('late');
+    if (!consented.has(customerAccountId)) return { decision: skipped('no_consent') };
+    if (now.getTime() - request.dueAt.getTime() > REQUEST_LATE_AFTER_MS) return { decision: skipped('late') };
     const order = await this.deps.orders().findById(request.orderId);
-    if (order === null || order.status === 'cancelled') return { status: 'cancelled', reason: 'order_cancelled' };
+    if (order === null || order.status === 'cancelled') return { decision: { status: 'cancelled', reason: 'order_cancelled' } };
     const address = await this.#addressOf(salesChannelId, run);
-    if (address === null) return { status: 'postponed' };
+    if (address === null) return { decision: { status: 'postponed' } };
 
     const account = await this.deps.customerAccounts().findById(customerAccountId);
     const language = scopeLanguageOf(channel, account?.preferredLanguage);
     const products = await this.#productsToReview(order, channel, language, customerAccountId, now);
-    if (products.length === 0) return skipped('nothing_to_review');
+    if (products.length === 0) return { decision: skipped('nothing_to_review') };
     if (account === null || account.deletedAt !== null || account.blockedAt !== null || account.email === '') {
-      return skipped('no_recipient');
+      return { decision: skipped('no_recipient') };
     }
 
-    if (!(await this.deps.emailState().isActive(REVIEW_REQUEST_EMAIL_CODE))) return this.#mailIsOff(run);
+    if (!(await this.deps.emailState().isActive(REVIEW_REQUEST_EMAIL_CODE))) return { decision: this.#mailIsOff(run) };
     const consent = { customerAccountId, purposeCode: PRODUCT_REVIEW_REQUEST_CONSENT_PURPOSE, salesChannelId };
     const link = await consents.withdrawalToken(consent);
     // Withdrawn since the question above.
-    if (link === null) return skipped('no_consent');
+    if (link === null) return { decision: skipped('no_consent') };
     const base = address.replace(/\/+$/, '');
     const withdrawalPath = storefrontPagePathFor({ path: '/consent/withdraw/link', channel, requestedLanguage: language });
     // Issue #3029 — the mail program's own button: the same token, at the address whose POST withdraws.
     const oneClickPath = storefrontPagePathFor({ path: COMMUNICATION_CONSENT_ONE_CLICK_PATH, channel, requestedLanguage: language });
     const token = encodeURIComponent(link.token);
     const sender = this.deps.emailSender();
-    if (sender === undefined) return this.#mailIsOff(run);
-    const { status } = await sender.send({
-      code: REVIEW_REQUEST_EMAIL_CODE,
-      to: account.email,
-      messageId: request.id,
-      salesChannelId,
-      language,
-      variables: {
-        customer: { firstName: account.firstName },
-        order: { businessId: order.businessId },
-        products: products.map(({ name, path }) => ({ name, url: `${base}${path}#reviews` })),
-        withdrawalUrl: `${base}${withdrawalPath}?token=${token}`,
-      },
-      listUnsubscribe: { url: `${base}${oneClickPath}?token=${token}` },
-    });
+    if (sender === undefined) return { decision: this.#mailIsOff(run) };
+    if (!(await this.deps.commandBus.run(claimReviewRequestCommand(request.id)))) return { decision: 'taken' };
+    let status: TransactionalSendOutcome['status'] | undefined;
+    try {
+      ({ status } = await sender.send({
+        code: REVIEW_REQUEST_EMAIL_CODE,
+        to: account.email,
+        messageId: request.id,
+        salesChannelId,
+        language,
+        variables: {
+          customer: { firstName: account.firstName },
+          order: { businessId: order.businessId },
+          products: products.map(({ name, path }) => ({ name, url: `${base}${path}#reviews` })),
+          withdrawalUrl: `${base}${withdrawalPath}?token=${token}`,
+        },
+        listUnsubscribe: { url: `${base}${oneClickPath}?token=${token}` },
+      }));
+    } finally {
+      if (status !== 'sent' && status !== 'logged') await this.deps.commandBus.run(releaseReviewRequestCommand(request.id));
+    }
     switch (status) {
       case 'sent':
-        await this.#recordOnConsent(link.consentId, request.id);
-        return { status: 'sent' };
+        return { decision: { status: 'sent' }, claimed: true, consentId: link.consentId };
       // The console driver: the message is in the process log and will never reach the customer.
       case 'logged':
-        return skipped('logged');
+        return { decision: skipped('logged'), claimed: true };
       case 'deactivated':
       case 'no_transport':
-        return this.#mailIsOff(run);
+        return { decision: this.#mailIsOff(run) };
       case 'no_definition':
         throw new Error('product_reviews: the review-request e-mail has no template');
     }

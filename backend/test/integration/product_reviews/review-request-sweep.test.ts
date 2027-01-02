@@ -7,6 +7,7 @@ import {
   type TransactionalEmailSender,
   type TransactionalSendOutcome,
 } from '@endora-commerce/contracts';
+import type { CommandBus } from '@endora-commerce/platform/commands';
 import { expectNoAuditValues } from '@endora-commerce/test-kit/audit';
 import { InMemoryMailer } from '../../../../packages/modules/email/src/backend/services/mailer.js';
 import {
@@ -439,6 +440,74 @@ describe('product_reviews — review requests', () => {
     expect(mailer.sent.map((email) => email.messageId).sort()).toEqual([...ids].sort());
   });
 
+  const sendingSince = async (id: string) =>
+    (await readRows(h, `select "sending_since" from "product_review_requests" where "id" = ?`, [id]))[0]!['sending_since'];
+
+  it('an e-mail that is out is recorded also when the first write of it fails, and is not sent again', async () => {
+    await switchOn();
+    const who = await customer();
+    await agree(who);
+    const id = await due(who, await purchase(who));
+    const bus = h.container.resolve<CommandBus>('commandBus');
+    const run = bus.run.bind(bus);
+    let failed = 0;
+    const spy = vi.spyOn(bus, 'run').mockImplementation(async (command) => {
+      if (mailer.sent.length > 0 && failed === 0) {
+        failed += 1;
+        throw new Error('the write failed');
+      }
+      return run(command);
+    });
+    try {
+      await sweep();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(failed).toBe(1);
+    expect(await outcome(id)).toEqual(['sent', null]);
+    await sweep();
+    expect(mailer.sent).toHaveLength(1);
+  });
+
+  it('a request being sent is left alone: not sent by another sweep, nor closed for a consent withdrawn meanwhile', async () => {
+    await switchOn();
+    const who = await customer();
+    await agree(who);
+    const id = await due(who, await purchase(who));
+    const send = mailer.send.bind(mailer);
+    mailer.send = async (input) => {
+      // The claim is committed before the mail server is asked.
+      expect(await sendingSince(id)).not.toBeNull();
+      await withdraw(who);
+      await sweep();
+      expect(await outcome(id)).toEqual(['scheduled', null]);
+      return send(input);
+    };
+    try {
+      await sweep();
+    } finally {
+      mailer.send = send;
+    }
+    expect(await outcome(id)).toEqual(['sent', null]);
+    expect(await sendingSince(id)).toBeNull();
+    expect(mailer.sent).toHaveLength(1);
+  });
+
+  it('a request whose sweep stopped while sending is taken again after a quarter of an hour', async () => {
+    await switchOn();
+    const who = await customer();
+    await agree(who);
+    const id = await due(who, await purchase(who));
+    const claimedAgo = (minutes: number) =>
+      readRows(h, `update "product_review_requests" set "sending_since" = now() - make_interval(mins => ?) where "id" = ? returning "id"`, [minutes, id]);
+    await claimedAgo(14);
+    await sweep();
+    expect(mailer.sent).toEqual([]);
+    await claimedAgo(16);
+    await sweep();
+    expect(await outcome(id)).toEqual(['sent', null]);
+  });
+
   it('while the e-mail is switched off a request waits, and is never recorded as sent', async () => {
     await switchOn();
     const who = await customer();
@@ -534,6 +603,7 @@ describe('product_reviews — review requests', () => {
     try {
       await sweep();
       expect(await outcome(first)).toEqual(['scheduled', null]);
+      expect(await sendingSince(first)).toBeNull();
       expect(await outcome(second)).toEqual(['sent', null]);
       await sweep();
       expect(await outcome(first)).toEqual(['sent', null]);
