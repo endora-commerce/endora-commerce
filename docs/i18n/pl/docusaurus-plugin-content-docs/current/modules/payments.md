@@ -21,12 +21,13 @@ znajdują się w osobnych modułach bramek płatności.
 
 ## API publiczne
 
-Cztery trasy administracyjne, chronione własnymi kodami uprawnień modułu:
+Pięć tras administracyjnych, chronionych własnymi kodami uprawnień modułu:
 
 | Metoda i ścieżka | Uprawnienie | Przeznaczenie |
 | --- | --- | --- |
 | `GET /api/v1/admin/orders/:id/payments` | `payments:read` | Pełna historia płatności jednego zamówienia, łącznie z danymi od operatora płatności dla każdej próby |
 | `POST /api/v1/admin/orders/:id/payments/retry` | `payments:write` | Otwiera kolejną próbę płatności (`Payment`) dla zamówienia |
+| `POST /api/v1/admin/orders/:id/payments/:paymentId/refund-anomalies/:anomalyId/check` | `payments:write` | Oznacza [zwrot do sprawdzenia](#refund-anomalies) jako sprawdzony |
 | `POST /api/v1/admin/orders/:id/payments/:paymentId/close` | `payments:write` | Zamyka próbę, która nie ma jeszcze wyniku |
 | `POST /api/v1/payments/receive` | `payments:write` | Przyjęcie rozliczenia `receive_payment`: zgłasza, że płatność się udała albo nie |
 
@@ -158,6 +159,7 @@ kupującego). Do zgłoszenia #630 były to odpowiedzi `409 VALIDATION_FAILED`; s
 | `PAYMENT_AMOUNT_LOWERED` | `409` | ponowienie płatności zamówienia, którego rozliczone zwroty obniżyły kwotę do zapłaty, gdy reszty [nie można zapłacić online](#paying-the-rest) | — |
 | `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | zwrot przez bramkę większy niż kwota, którą można jeszcze zwrócić z płatności (zob. *Zwroty przez bramkę płatności*) | `requested`, `maximum`, `currency`, a gdy zmieściłby się bez zwrotów, których nic nie potwierdza, także `unconfirmedKeys` |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | zwrot przez bramkę z kluczem idempotencji użytym już dla innej kwoty | `requested`, `recorded`, `currency` |
+| `PAYMENT_REFUND_REPORTED_AGAIN` | `409` | oznaczenie [zwrotu do sprawdzenia](#refund-anomalies) jako sprawdzonego z `seenCount` mniejszym niż liczba jednakowych zgłoszeń; bez `seenCount` nic nie jest porównywane | `seen`, `current` |
 
 Ponowienie przez kupującego najpierw odpowiada z własnych sprawdzeń kodem `PAYMENT_NOT_DUE`,
 `PAYMENT_ORDER_CLOSED` albo `PAYMENT_ADAPTER_UNAVAILABLE`; do trzech powyższych dochodzi tylko wtedy,
@@ -241,9 +243,47 @@ Bramka zgłasza każdy zwrot — wykonany w jej panelu albo przy rozliczeniu zwr
 webhook, z łączną zwróconą kwotą, a płatność ją zapisuje. Kwota z więcej niż dwoma miejscami po
 przecinku jest **odrzucana, a nie zaokrąglana**: zwrócona kwota i status płatności pozostają bez
 zmian, odmowa trafia do logu z płatnością, zamówieniem, zgłoszoną kwotą i identyfikatorem zwrotu w
-bramce, a płatność zostaje oznaczona do ręcznego sprawdzenia (`providerDetails.refundAnomaly` w
-historii płatności). Webhook i tak zostaje potwierdzony, więc bramka nie wysyła go ponownie; operator
-sprawdza zwrot w bramce i rozlicza go ręcznie.
+bramce, a pracownicy dostają prośbę o sprawdzenie, jak opisano niżej. Webhook i tak zostaje
+potwierdzony, więc bramka nie wysyła go ponownie; operator sprawdza zwrot w bramce i rozlicza go
+ręcznie.
+
+### Zwroty, które ktoś musi sprawdzić {#refund-anomalies}
+
+Niektórych zgłoszonych zwrotów nie da się po prostu zapisać. Każdy taki zwrot zostaje w płatności i
+pojawia się jako ostrzeżenie nad płatnościami w zakładce *Płatności i faktury* zamówienia: co zgłoszono, kiedy i
+co zrobić. Administratorzy z uprawnieniem `payments:read` dostają też wpis w dzwonku, który otwiera tę
+zakładkę; wpis znika, gdy w płatności nie ma już nic do sprawdzenia. Administrator ograniczony do
+niektórych organizacji może dostać wpis o zamówieniu, którego nie może otworzyć: jego treść nie podaje ani
+zamówienia, ani kwoty. Na liście zamówień nie ma takiego filtra: lista należy do innego modułu, który musiałby
+pytać o płatności każdego pokazywanego zamówienia.
+
+| `reason` | Co się stało | Co zapisuje płatność |
+| --- | --- | --- |
+| `amount_precision_exceeded` | Zgłoszona kwota ma więcej niż dwa miejsca po przecinku | Nic |
+| `refunded_more_than_paid` | Operator zgłosił, że zwrócono więcej, niż zapłacono | Kwotę tak, jak ją zgłoszono |
+| `refund_failed_after_issue` | Operator przyjął zwrot, a potem zgłosił, że się nie powiódł | Zależy od modułu bramki |
+| `refund_amount_missing` | Zgłoszono zwrot bez kwoty | Zależy od modułu bramki |
+
+Porównaj zwroty z panelem operatora, popraw to, co się różni, a potem naciśnij **Oznacz jako
+sprawdzone** (`payments:write`). Ostrzeżenie znika; zgłoszenie zostaje w płatności z czasem
+sprawdzenia, a dziennik audytu mówi, kto je sprawdził. Nie zmienia to żadnej kwoty ani statusu.
+Jeśli po otwarciu zamówienia przyszło jednakowe zgłoszenie, oznaczenie jest odrzucane, a ostrzeżenie
+pokazuje nową liczbę.
+
+**Dla modułu bramki.** Zapisz zgłoszenie pod `REFUND_ANOMALY_KEY` (`refundAnomaly`) przez
+`paymentReferencePort.mergeProviderDetails` albo w `providerDetails` wywołania
+`receivePaymentPort.reflectRefund`. Jego kształt to `refundAnomalyReportSchema` z
+`@endora-commerce/contracts`. Wymagany jest tylko `reason`, a dozwolony jest dowolny tekst: nieznany
+panelowi dostaje zdanie ogólne. Podaj też `externalRefundId` albo `reportedAt`, żeby powiadomienie
+wysłane dwa razy było jednym zgłoszeniem. Bez obu zgłoszenie takie samo jak jeszcze otwarte nie dodaje
+ostrzeżenia ani wpisu w dzwonku; otwarte ostrzeżenie pokazuje, ile takich zgłoszeń przyszło, bo dwa
+zwroty mogą mieć tę samą kwotę. Po sprawdzeniu następne zgłoszenie jest nowym ostrzeżeniem. Wszystkie zgłoszenia
+zostają w `refundAnomalies`, od najstarszego, ostatnie dwadzieścia; `refundAnomaly` to najnowsze.
+Moduł, który sam prowadzi tę listę, zapisuje ją tak, jak ją odczytał, razem z `id`, i dodaje nowy wpis
+z jego `reportedAt` i `externalRefundId` operatora. Dodawane są tylko wpisy, których płatność jeszcze
+nie widziała: wpis usunięty przez limit nie wraca, a wpis listy bez `id`, czasu i numeru zwrotu
+liczy się jako kolejny tylko wtedy, gdy lista ma takich wpisów więcej, niż zna ich płatność. Powód, którego platforma nie zna, trafia
+do dziennika audytu jako `other`.
 
 ### O jaki zwrot można poprosić
 

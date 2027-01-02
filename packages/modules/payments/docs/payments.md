@@ -22,12 +22,13 @@ adapters live in dedicated gateway modules.
 
 ## Public surface
 
-Four admin routes, gated on this module's own permission codes:
+Five admin routes, gated on this module's own permission codes:
 
 | Verb + Path | Permission | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/admin/orders/:id/payments` | `payments:read` | Full payment history for one order, including each attempt's provider payload |
 | `POST /api/v1/admin/orders/:id/payments/retry` | `payments:write` | Opens the next `Payment` attempt on an order |
+| `POST /api/v1/admin/orders/:id/payments/:paymentId/refund-anomalies/:anomalyId/check` | `payments:write` | Marks [a refund to check](#refund-anomalies) as checked |
 | `POST /api/v1/admin/orders/:id/payments/:paymentId/close` | `payments:write` | Closes an attempt that has no result yet |
 | `POST /api/v1/payments/receive` | `payments:write` | The `receive_payment` settlement ingress: declares a payment succeeded or failed |
 
@@ -166,6 +167,7 @@ status is unchanged.
 | `PAYMENT_AMOUNT_LOWERED` | `409` | a retry of an order whose settled returns lowered what is left to pay, when the rest [cannot be paid online](#paying-the-rest) | — |
 | `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency`, and `unconfirmedKeys` when it would fit without the refunds nothing confirms |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | a gateway refund whose idempotency key was already used for another amount | `requested`, `recorded`, `currency` |
+| `PAYMENT_REFUND_REPORTED_AGAIN` | `409` | [a refund to check](#refund-anomalies) is marked as checked with a `seenCount` lower than the number of identical reports; without `seenCount` nothing is compared | `seen`, `current` |
 
 The buyer's retry answers `PAYMENT_NOT_DUE`, `PAYMENT_ORDER_CLOSED` or
 `PAYMENT_ADAPTER_UNAVAILABLE` from its own gates first; it reaches the three
@@ -255,10 +257,51 @@ settlement — through its webhook, with the cumulative refunded amount, and the
 payment records it. An amount with more than two decimal places is **refused,
 not rounded**: the payment's refunded amount and status stay as they were, the
 refusal is logged with the payment, the order, the reported amount and the
-gateway's refund reference, and the payment is marked for manual attention
-(`providerDetails.refundAnomaly` in the payment history). The webhook is still
-acknowledged, so the gateway does not deliver it again; an operator checks the
-refund with the gateway and settles it by hand.
+gateway's refund reference, and the staff are asked to check it, as below. The
+webhook is still acknowledged, so the gateway does not deliver it again; an
+operator checks the refund with the gateway and settles it by hand.
+
+### Refunds that somebody has to check {#refund-anomalies}
+
+Some reported refunds cannot simply be booked. Each of them is kept on the
+payment and shown as a warning above the payments in the order's *Payment & invoices* tab:
+what was reported, when, and what to do. Administrators with `payments:read`
+also get an entry in the bell that opens that tab; it goes once the payment has
+nothing left to check. An administrator limited to some organizations may get the
+entry for an order they cannot open: its text names neither the order nor an amount. There is no filter for them
+in the order list: the list belongs to another module, which would have to ask
+for the payments of every order it shows.
+
+| `reason` | What happened | What the payment records |
+| --- | --- | --- |
+| `amount_precision_exceeded` | The reported amount has more than two decimal places | Nothing |
+| `refunded_more_than_paid` | The provider reports more refunded than the payment took | The amount as reported |
+| `refund_failed_after_issue` | The provider accepted a refund and then reported that it failed | Up to the gateway module |
+| `refund_amount_missing` | A refund was reported without its amount | Up to the gateway module |
+
+Compare the refunds with the provider's panel, correct what differs, then press
+**Mark as checked** (`payments:write`). The warning goes; the report stays on
+the payment with the time it was checked, and the audit log says who did it. It
+changes no amount and no status. When an identical report came after you opened
+the order, the check is refused, and the warning shows the new number.
+
+**For a gateway module.** Write the report under `REFUND_ANOMALY_KEY`
+(`refundAnomaly`) with `paymentReferencePort.mergeProviderDetails`, or in the
+`providerDetails` of `receivePaymentPort.reflectRefund`. Its shape is
+`refundAnomalyReportSchema` of `@endora-commerce/contracts`. Only `reason` is
+required, and any text is allowed: one the panel does not know gets a general
+sentence. Give `externalRefundId` or `reportedAt` as well, so that a notification
+sent twice is taken for one report. Without both, a report that
+says the same as one still open adds no warning and no bell entry; the open
+warning shows how many such reports came, because two refunds may have the same
+amount. Once that one is checked, the next report is a new warning. Every report is
+kept in `refundAnomalies`, oldest first, the last twenty; `refundAnomaly` is the
+latest. A module that keeps the list itself writes it as it read it, with the
+`id`s, plus its new entry with its `reportedAt` and the provider's
+`externalRefundId`. Only entries the payment has not seen are added; one the limit
+dropped does not come back, and a list entry with no `id`, time or reference
+counts as one more only when the list has more like it than the payment knows. A reason the
+platform does not know is written to the audit log as `other`.
 
 ### What a refund may ask for
 

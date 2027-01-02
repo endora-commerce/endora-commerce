@@ -1,6 +1,14 @@
 import type { FastifyInstance } from 'fastify';
-import { receivePaymentRequestSchema, settlementMismatchesOf, type OrderAmountDueReadPort, type PaymentMethodReadPort } from '@endora-commerce/contracts';
+import {
+  checkRefundAnomalyRequestSchema,
+  receivePaymentRequestSchema,
+  refundAnomaliesOf,
+  settlementMismatchesOf,
+  type OrderAmountDueReadPort,
+  type PaymentMethodReadPort,
+} from '@endora-commerce/contracts';
 import { SETTLEMENT_MISMATCH_KEY, type ReceivePaymentHandler } from './services/receive-payment-handler.js';
+import type { RefundAnomalyCheckService } from './services/refund-anomaly-check.js';
 import type { PaymentRetryService } from './services/payment-retry-service.js';
 import type { PaymentService } from './services/payment-service.js';
 import type { PaymentAttemptCloseService } from './services/payment-attempt-close-service.js';
@@ -13,6 +21,8 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
  *   POST /api/v1/admin/orders/:id/payments/retry — open a retry Payment (FR-024)
  *   POST /api/v1/admin/orders/:id/payments/:paymentId/close — close an attempt with no result (#3807)
  *   GET  /api/v1/admin/orders/:id/payments   — full payment history (FR-026)
+ *   POST /api/v1/admin/orders/:id/payments/:paymentId/refund-anomalies/:anomalyId/check
+ *                                            — staff compared it with the provider (issue #4036)
  *
  * The buyer's own retry is a separate file (`routes.customer.ts`, issue #264):
  * it authorises differently, guards the Organization's ability to transact, and
@@ -36,6 +46,7 @@ export interface PaymentsRoutesDeps {
   requireAdmin: RequireAdminFactory;
   receiveHandler: ReceivePaymentHandler;
   paymentService: PaymentService;
+  refundAnomalyCheck: RefundAnomalyCheckService;
   attemptClose: PaymentAttemptCloseService;
   retryService: Pick<PaymentRetryService, 'openForOperator'>;
   paymentMethodRead: PaymentMethodReadPort;
@@ -71,6 +82,16 @@ export async function registerPaymentsRoutes(
       const payment = await deps.retryService.openForOperator(request.params.id);
       reply.status(201);
       return { data: serializePayment(payment) };
+    },
+  );
+
+  app.post<{ Params: { id: string; paymentId: string; anomalyId: string } }>(
+    '/api/v1/admin/orders/:id/payments/:paymentId/refund-anomalies/:anomalyId/check',
+    { preHandler: deps.requireAdmin('payments:write'), config: { request: { body: checkRefundAnomalyRequestSchema } } },
+    async (request) => {
+      const { id, paymentId, anomalyId } = request.params;
+      const { seenCount } = checkRefundAnomalyRequestSchema.parse(request.body ?? {});
+      return { data: serializePayment(await deps.refundAnomalyCheck.check(id, paymentId, anomalyId, seenCount)) };
     },
   );
 
@@ -135,6 +156,8 @@ function serializePayment(p: {
     settlementMismatch: p.providerDetails?.[SETTLEMENT_MISMATCH_KEY] ?? null,
     // Issue #3765 — every one of them, oldest first; the field above is the latest.
     settlementMismatches: settlementMismatchesOf(p.providerDetails),
+    // Issue #4036 — refunds that were reported and could not simply be booked, oldest first, the checked ones included.
+    refundAnomalies: refundAnomaliesOf(p.providerDetails),
     updatedAt: p.updatedAt ? p.updatedAt.toISOString() : null,
     currency: p.currency,
     paidAt: p.paidAt ? p.paidAt.toISOString() : null,

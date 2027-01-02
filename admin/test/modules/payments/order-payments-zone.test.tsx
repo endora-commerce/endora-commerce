@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
@@ -86,6 +87,18 @@ const BUNDLE = {
     'orderPayments.outside.refunded': 'order refunded',
     'orderPayments.outside.refundedOn': 'order refunded on {date}',
     'orderPayments.outside.attempts': 'attempts unchanged',
+    'orderPayments.refundAnomaly.title': 'attempt {attempt}: check a refund',
+    'orderPayments.refundAnomaly.reason.amount_precision_exceeded': 'too many decimals',
+    'orderPayments.refundAnomaly.reason.refunded_more_than_paid': 'more than paid',
+    'orderPayments.refundAnomaly.reason.other': 'not handled',
+    'orderPayments.refundAnomaly.amount': 'reported {amount}',
+    'orderPayments.refundAnomaly.reference': 'reference {reference}',
+    'orderPayments.refundAnomaly.reportedAt': 'on {date}',
+    'orderPayments.refundAnomaly.reportedCount': 'came {count} times',
+    'orderPayments.refundAnomaly.whatToDo': 'compare it',
+    'orderPayments.refundAnomaly.check': 'mark as checked',
+    'orderPayments.refundAnomaly.checkFailed': 'not marked',
+    'orderPayments.refundAnomaly.checked': 'attempt {attempt} is checked',
     'orderPayments.paidMoreThanOnce': 'paid more than once: {paid} for {due}, owed {owed}',
     'orderPayments.closed': 'closed on {date}',
     'orderPayments.close.action': 'Close',
@@ -207,6 +220,7 @@ describe('payments contributes the order detail payment zone', () => {
       refundReference: null,
       failureReason: null,
       attemptNo: 1,
+      refundAnomalies: [],
       settlementMismatches: ['40.00', '100.004'].map((notifiedAmount) => ({
         expectedAmount: '100.00',
         expectedCurrency: 'PLN',
@@ -250,6 +264,7 @@ describe('payments contributes the order detail payment zone', () => {
       externalReference: null,
       refundReference: null,
       failureReason: null,
+      refundAnomalies: [],
       settlementMismatches: [],
       attemptNo: 1,
     };
@@ -282,6 +297,98 @@ describe('payments contributes the order detail payment zone', () => {
     }
   });
 
+  describe('a refund to check (issue #4036)', () => {
+    const anomaly = (id: string, reason: string, over: object = {}): object => ({
+      id,
+      reason,
+      reportedRefundedAmount: '1.005',
+      currency: 'PLN',
+      externalRefundId: 're_1',
+      reportedAt: '2026-12-07T10:00:00.000Z',
+      checkedAt: null,
+      ...over,
+    });
+    const attempt = (refundAnomalies: object[]): object => ({
+      id: 'pay-1',
+      status: 'paid',
+      amount: 100,
+      refundedAmount: 0,
+      currency: 'PLN',
+      paidAt: '2026-12-01T10:00:00.000Z',
+      refundedAt: null,
+      updatedAt: null,
+      externalReference: null,
+      refundReference: null,
+      failureReason: null,
+      attemptNo: 1,
+      settlementMismatches: [],
+      refundAnomalies,
+    });
+    const answer = (refundAnomalies: object[]): void => {
+      getSpy.mockImplementation(async (url: string) => ({ data: url.includes('/payments') ? [attempt(refundAnomalies)] : [] }));
+    };
+    const buttons = (container: HTMLElement): HTMLButtonElement[] =>
+      [...container.querySelectorAll('button')].filter((button) => button.textContent === 'mark as checked');
+
+    it('says what was reported, for a reason of the platform and for one of a module', async () => {
+      answer([
+        anomaly('a', 'amount_precision_exceeded'),
+        anomaly('b', 'acme_chargeback', { reportedRefundedAmount: null, currency: null, externalRefundId: null, reportedAt: null, reportedCount: 3 }),
+        anomaly('c', 'refunded_more_than_paid', { checkedAt: '2026-12-08T10:00:00.000Z' }),
+      ]);
+      const container = renderZone({});
+      await waitFor(() => expect(container.textContent).toContain('too many decimals'));
+      expect(container.textContent).toContain('attempt 1: check a refund');
+      // The exact text: as money it would read 1.01.
+      expect(container.textContent).toContain('reported 1.005 PLN');
+      expect(container.textContent).toContain('reference re_1');
+      expect(container.textContent).toMatch(/on .*2026/);
+      expect(container.textContent).toContain('compare it');
+      expect(container.textContent).toContain('not handled');
+      expect(container.textContent!.match(/came \S+ times/g)).toEqual(['came 3 times']);
+      // Checked already.
+      expect(container.textContent).not.toContain('more than paid');
+      // `payments:read` alone sees it and cannot mark it.
+      expect(buttons(container)).toHaveLength(0);
+    });
+
+    it('says that a report came again, and shows the new count', async () => {
+      answer([anomaly('a', 'acme_chargeback', { reportedCount: 2 })]);
+      const container = renderZone({ permissions: ['payments:read', 'payments:write'] });
+      await waitFor(() => expect(container.textContent).toContain('came 2 times'));
+      postSpy.mockImplementationOnce(async () => {
+        answer([anomaly('a', 'acme_chargeback', { reportedCount: 3 })]);
+        throw new ApiError(409, { error: { code: 'PAYMENT_REFUND_REPORTED_AGAIN', message: 'reported again' } } as never);
+      });
+      buttons(container)[0]!.focus();
+      fireEvent.click(buttons(container)[0]!);
+      await waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toBe('reported again'));
+      expect(container.textContent).toContain('came 3 times');
+      expect(postSpy.mock.lastCall![1]).toEqual({ seenCount: 2 });
+      expect(document.activeElement).toBe(buttons(container)[0]);
+    });
+
+    it('takes the warning away once it was marked as checked, and keeps it when that fails', async () => {
+      answer([anomaly('a', 'amount_precision_exceeded'), anomaly('b', 'acme_chargeback')]);
+      const container = renderZone({ permissions: ['payments:read', 'payments:write'] });
+      await waitFor(() => expect(buttons(container)).toHaveLength(2));
+
+      postSpy.mockRejectedValueOnce(new Error('offline'));
+      fireEvent.click(buttons(container)[0]!);
+      await waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toBe('not marked'));
+      expect(container.textContent).toContain('too many decimals');
+
+      postSpy.mockResolvedValueOnce({
+        data: attempt([anomaly('a', 'amount_precision_exceeded', { checkedAt: '2026-12-08T10:00:00.000Z' }), anomaly('b', 'acme_chargeback')]),
+      });
+      fireEvent.click(buttons(container)[0]!);
+      await waitFor(() => expect(container.textContent).not.toContain('too many decimals'));
+      expect(postSpy).toHaveBeenLastCalledWith(`/api/v1/admin/orders/${ORDER_ID}/payments/pay-1/refund-anomalies/a/check`, { seenCount: 1 });
+      expect(container.textContent).toContain('not handled');
+      expect(container.querySelector('[role="status"]')?.textContent).toBe('attempt 1 is checked');
+    });
+  });
+
   describe('an attempt with no result (issue #3807)', () => {
     const attempt = {
       id: 'pay-1',
@@ -295,6 +402,7 @@ describe('payments contributes the order detail payment zone', () => {
       externalReference: null,
       refundReference: null,
       failureReason: null,
+      refundAnomalies: [],
       settlementMismatches: [],
       attemptNo: 1,
       closedAt: null as string | null,

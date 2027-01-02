@@ -76,6 +76,11 @@ describe('payments off-state (Constitution XVII)', () => {
         { method: 'POST', url: '/api/v1/payments/receive', cookies: admin, payload: {} },
         {
           method: 'POST',
+          url: `/api/v1/admin/orders/${orderId}/payments/${orderId}/refund-anomalies/${orderId}/check`,
+          cookies: admin,
+        },
+        {
+          method: 'POST',
           url: `/api/v1/orders/${orderId}/payments/retry`,
           headers: channel,
           payload: {},

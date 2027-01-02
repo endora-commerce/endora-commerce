@@ -37,6 +37,8 @@ export const paymentsErrorCodes = defineModuleErrorCodes([
   // the gateway is called (`PaymentRefundLedger.claim`).
   'PAYMENT_REFUND_EXCEEDS_REMAINING',
   'PAYMENT_REFUND_AMOUNT_CHANGED',
+  // Issue #4036 — a refund to check was reported again after the person saw it.
+  'PAYMENT_REFUND_REPORTED_AGAIN',
 ]);
 
 export const paymentsSettingsManifest = defineModuleSettingsManifest({
@@ -118,8 +120,11 @@ export const manifest = defineModuleManifest({
       name: 'adminNotificationRecordPort',
       kind: 'degrades-without',
       whenAbsent:
-        'no bell entry is recorded for a payment of an order that was already paid; the payment is recorded and the Payment tab of the order says that it was paid more than once',
+        'operators get no bell entry about a refund that needs checking, nor about a payment of an order that was already paid; both are recorded, and the Payment tab of the order says so',
       reason:
+        'Issue #4036 — a refund a gateway reports that could not simply be booked raises one bell entry after ' +
+        'the payment is written. `RefundAnomalyNotifier` asks `effectiveState.isPresent` in front of the port ' +
+        'and skips the entry without it; the anomaly is kept on the payment either way. ' +
         'Issue #3807 — `second-payment-bell.ts` records the entry in the transaction that settles the payment, ' +
         "after `effectiveState.isPresent('admin_notifications')`, so an operator who switches the bell off loses " +
         'nothing of the settlement. No table of that owner is referenced.',
@@ -230,6 +235,8 @@ export const manifest = defineModuleManifest({
     // through the return settlement that asked for the refund.
     { code: paymentsErrorCodes.PAYMENT_REFUND_EXCEEDS_REMAINING },
     { code: paymentsErrorCodes.PAYMENT_REFUND_AMOUNT_CHANGED },
+    // Issue #4036 — (`details`: seen, current).
+    { code: paymentsErrorCodes.PAYMENT_REFUND_REPORTED_AGAIN },
   ],
   // The bundle those sentences live in. This module shipped none until now —
   // it has no admin screen of its own — so the directory and this declaration
