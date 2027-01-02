@@ -54,6 +54,15 @@ export const NO_SCOPE_NEEDED: Readonly<Record<string, string>> = {
     'would be dead weight and the entry would emit an escape-hatch audit record ' +
     'every few seconds for the life of every lease.',
 
+  'packages/platform/src/kernel/erasure-pass.ts:acquire:setInterval':
+    'The erasure pass lease heartbeat (issue #3915): one Redis EVAL per beat while a ' +
+    'pass runs, no EntityManager — as the lifecycle lock refresh above.',
+
+  'packages/platform/src/lifecycle/erasure-while-off-worker.ts:startErasureWhileOff:new Worker':
+    'The daily erasure for modules that are off (issue #3915). The registry opens one ' +
+    'system scope per pass that has work, with that pass\'s own reason; a scope around ' +
+    'the tick would write an audit record every day in a shop with every module on.',
+
   'packages/modules/search/src/backend/services/search-index-sync.ts:defaultHeartbeat:setInterval':
     'The index-sync drain lease heartbeat (spec 202, R-22 item 3): one Redis EVAL ' +
     '(compare-and-PEXPIRE) every 15 s while a pass runs, no EntityManager — the ' +
