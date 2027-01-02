@@ -206,21 +206,41 @@ export interface ReturnsAttempt {
   readonly submissionKey?: string;
 }
 
-/** Encode an attempt, dropping long answers first so the cookie stays within its budget. */
+/** The length, in characters, kept file names are first cut to when the attempt is over its budget. */
+const UPLOAD_NAME_SHORTENED = 60;
+
+/** The first `limit` characters (code points) of `value`, so no letter or surrogate pair is split. */
+function clipCharacters(value: string, limit: number): string {
+  const characters = [...value];
+  return characters.length <= limit ? value : characters.slice(0, limit).join('');
+}
+
+/**
+ * Encode an attempt within the cookie's budget in bytes. Over it, the kept file names are cut first —
+ * to {@link UPLOAD_NAME_SHORTENED} characters, then to nothing — and only then are answers dropped,
+ * the longest first. The submission key and the upload ids are always kept.
+ */
 export function encodeReturnsAttempt(attempt: ReturnsAttempt): string {
   const encode = (a: ReturnsAttempt): string => Buffer.from(JSON.stringify(a), 'utf8').toString('base64url');
+  const fits = (value: string): boolean => Buffer.byteLength(value, 'utf8') <= RETURNS_ATTEMPT_BUDGET;
   let value = encode(attempt);
-  if (value.length <= RETURNS_ATTEMPT_BUDGET) return value;
+  if (fits(value)) return value;
+  let shortened = attempt;
+  for (const limit of [UPLOAD_NAME_SHORTENED, 0]) {
+    shortened = { ...attempt, uploads: attempt.uploads.map((u) => ({ ...u, filename: clipCharacters(u.filename, limit) })) };
+    value = encode(shortened);
+    if (fits(value)) return value;
+  }
   const answers = Object.entries(attempt.answers).sort(([, a], [, b]) => a.length - b.length);
   const kept: Record<string, string> = {};
   for (const [key, answer] of answers) {
     kept[key] = answer;
-    if (encode({ ...attempt, answers: kept }).length > RETURNS_ATTEMPT_BUDGET) {
+    if (!fits(encode({ ...shortened, answers: kept }))) {
       delete kept[key];
       break;
     }
   }
-  value = encode({ ...attempt, answers: kept });
+  value = encode({ ...shortened, answers: kept });
   return value;
 }
 
@@ -378,7 +398,7 @@ export function offPlatformBodyOf(form: FormData): { body: Record<string, unknow
 
 /** `[lines.N.]uploadName.<id>` / `[lines.N.]uploadType.<id>`: what the field posts beside an upload id (issue #4010). */
 const UPLOAD_DETAIL = /(?:^|\.)upload(?:Name|Type)\./;
-/** A file name is shown back as posted, up to this length. */
+/** A file name is shown back as posted, up to this many characters. */
 const UPLOAD_NAME_LIMIT = 255;
 
 /**
@@ -388,7 +408,7 @@ const UPLOAD_NAME_LIMIT = 255;
  */
 export function postedUploadOf(form: FormData, uploadId: string, line?: number): ReturnsAttemptUpload {
   const prefix = line === undefined ? '' : `lines.${line}.`;
-  const name = text(form, `${prefix}uploadName.${uploadId}`).slice(0, UPLOAD_NAME_LIMIT);
+  const name = clipCharacters(text(form, `${prefix}uploadName.${uploadId}`), UPLOAD_NAME_LIMIT);
   if (line !== undefined) return { uploadId, filename: name, type: 'photo', line };
   const posted = text(form, `${prefix}uploadType.${uploadId}`);
   const type: ReturnAttachmentType = (RETURN_ATTACHMENT_TYPES as readonly string[]).includes(posted)
