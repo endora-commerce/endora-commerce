@@ -1,5 +1,27 @@
 # create-endora-commerce
 
+## 0.118.0
+
+### Patch Changes
+
+- Updated dependencies [2fadba3]
+- Updated dependencies [75cbf5e]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [126fb27]
+- Updated dependencies [f91e9f7]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [18f7600]
+- Updated dependencies [60db89e]
+- Updated dependencies [8440cff]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [db22615]
+- Updated dependencies [b5bf885]
+- Updated dependencies [cc74e7a]
+- Updated dependencies [b53ecc8]
+- Updated dependencies [007c233]
+- Updated dependencies [e3111a3]
+  - @endora-commerce/cli@0.118.0
+
 ## 0.117.0
 
 ### Patch Changes

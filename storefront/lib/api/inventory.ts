@@ -1,4 +1,4 @@
-import type { InventoryDisplayMode, StorefrontProductStock } from '@endora-commerce/contracts';
+import type { InventoryDisplayMode, NotifyWhenAvailableResponse, StorefrontProductStock } from '@endora-commerce/contracts';
 import { apiGet, type RequestContext } from './client';
 import { apiMutate } from './mutations';
 
@@ -52,7 +52,6 @@ export async function getStorefrontProductStock(
 
 export interface SubscribeNotifyResult {
   ok: true;
-  subscriptionId: string;
 }
 
 export async function subscribeNotifyWhenAvailable(input: {
@@ -62,10 +61,7 @@ export async function subscribeNotifyWhenAvailable(input: {
   sessionCookie?: string | null;
   ctx?: RequestContext;
 }): Promise<SubscribeNotifyResult> {
-  const res = await apiMutate<{
-    subscriptionId?: string;
-    requestedAt?: string;
-  }>({
+  await apiMutate<NotifyWhenAvailableResponse>({
     method: 'POST',
     path: '/api/v1/storefront/inventory/notify-when-available',
     body: {
@@ -76,5 +72,5 @@ export async function subscribeNotifyWhenAvailable(input: {
     ...(input.ctx ? { ctx: input.ctx } : {}),
     ...(input.sessionCookie ? { sessionCookie: input.sessionCookie } : {}),
   });
-  return { ok: true, subscriptionId: res.data?.subscriptionId ?? '' };
+  return { ok: true };
 }

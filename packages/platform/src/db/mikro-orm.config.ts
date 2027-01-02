@@ -18,6 +18,8 @@ import type { ResolvedEntityExtension } from '../kernel/entity-extensions/declar
 import type { EntityExtensionOrigin } from '../kernel/entity-extensions/errors.js';
 import { recordActiveEntityExtensions } from '../kernel/entity-extensions/context.js';
 import { assertEntityExtensionMetadata } from './entity-extension-metadata.js';
+import { DATABASE_CONNECTION_WAIT_MS } from './connection-wait.js';
+import { parseDatabasePoolMax } from './pool-size.js';
 import { CORE_MODULE_ID, PLATFORM_ENTITIES } from './platform-schema.js';
 
 /**
@@ -56,8 +58,8 @@ import { CORE_MODULE_ID, PLATFORM_ENTITIES } from './platform-schema.js';
  * the merged result in here. `backend/src/db/mikro-orm.config.ts` is the
  * binding: it holds the async factory, the memoisation and the fourteen callers
  * — all three facts about one process — and this file is the configuration
- * itself, which is the platform's. `DATABASE_URL`, `NODE_ENV` and `DB_DEBUG`
- * are the exception and stay a `process.env` read here; see {@link databaseUrl}.
+ * itself, which is the platform's. `DATABASE_URL`, `DATABASE_POOL_MAX`, `NODE_ENV` and
+ * `DB_DEBUG` are the exception and stay a `process.env` read here; see {@link databaseUrl}.
  */
 
 /** What {@link mikroOrmConfigFrom} needs from the host. */
@@ -175,6 +177,9 @@ export function mikroOrmConfigFrom(inputs: OrmConfigurationInputs): Options {
     console.warn(diagnostic.message);
   }
 
+  const poolSize = parseDatabasePoolMax(process.env['DATABASE_POOL_MAX']);
+  if (poolSize.warning) console.warn(poolSize.warning);
+
   // `specs/178-extensible-columns/` FR-030, FR-031. One projection per declared
   // extension, on its host's own table, and the duplicate-table rule that lets
   // exactly those through. The pair is set with no declaration too: MikroORM's
@@ -201,6 +206,8 @@ export function mikroOrmConfigFrom(inputs: OrmConfigurationInputs): Options {
 
   return defineConfig({
     clientUrl: databaseUrl(),
+    pool: { max: poolSize.max },
+    driverOptions: { connectionTimeoutMillis: DATABASE_CONNECTION_WAIT_MS },
     namingStrategy: PluralizingNamingStrategy,
     // Explicit class list, not a glob — glob discovery requires runtime
     // dynamic `import()` of .ts files, which Node's ESM loader cannot

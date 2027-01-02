@@ -15,7 +15,7 @@ import type {
 import type { SalesChannelMembershipPort } from '@endora-commerce/platform/kernel';
 import { productIdsInRequestChannel } from '@endora-commerce/platform/kernel';
 import { CartAlreadyOrdered } from './cart-placement-changes.js';
-import { ConversionSlots } from './conversion-slots.js';
+import { CONNECTIONS_HELD, ConnectionTurns } from './connection-turns.js';
 import { droppedReasonOf } from './cart-composite-products.js';
 import type { CartService, CustomerContext as CartCustomerContext } from './cart-service.js';
 
@@ -71,8 +71,6 @@ export interface AppendShoppingListResult {
 }
 
 export class CartConversionService {
-  readonly #slots = new ConversionSlots();
-
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly cartService: CartService,
@@ -92,6 +90,8 @@ export class CartConversionService {
      * (feature 155, R12.5).
      */
     private readonly channelMembership: SalesChannelMembershipPort,
+    /** The process's one queue, shared with order placement. */
+    private readonly turns: ConnectionTurns = new ConnectionTurns(),
   ) {}
 
   /**
@@ -106,8 +106,8 @@ export class CartConversionService {
    * that one made: the same buyer asked twice for the same cart. The quote
    * request is written by its own module, on a transaction of its own: when that
    * fails, this one rolls back and the cart stays as it was. That takes more
-   * than one database connection, so a process runs only a few conversions at a
-   * time ({@link ConversionSlots}).
+   * than one database connection, so conversions take turns with
+   * each other and with orders ({@link ConnectionTurns}).
    */
   async convertToQuoteRequest(
     cart: Cart,
@@ -120,7 +120,7 @@ export class CartConversionService {
      */
     options: { language?: string; languageTag?: string } = {},
   ): Promise<ConvertToQrResult> {
-    const { quoteRequestId, closed } = await this.#slots.run((leftMs) =>
+    const { quoteRequestId, closed } = await this.turns.run(CONNECTIONS_HELD.conversion, (leftMs) =>
       this.emFactory().transactional((em) => this.#convertHeldCart(em, cart.id, `${leftMs}ms`, ctx, note, options)),
     );
 

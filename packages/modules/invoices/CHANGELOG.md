@@ -1,5 +1,568 @@
 # @endora-commerce/mod-invoices
 
+## 0.118.0
+
+### Minor Changes
+
+- 61a0340: Invoices, proformas and corrections are issued in two languages: the seller's, from the new setting _Primary language of invoices_ (`invoices.primary_language`, Polish by default), and the language of the order beside it when that is another one. Labels, item names, units, the payment method and a correction's reason are printed in both. A line's `name` and `unit`, which an e-invoice and an accounting export read, are the primary language's. A correction takes its names and languages from the invoice it corrects. The labels are stored with the document when it is issued, so a translation changed later does not change it. A new block of the invoice template leaves its labels empty and prints them in the invoice's languages. Documents already issued do not change.
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- 55f63ea: A return's settlement that failed half-way is finished with what it decided, and never pays twice (issue #2903).
+
+  - `returns` stores what a refund or credit settlement decided on the case right before its money moves. A retry repeats it: the same amounts, documents and day. Other choices are refused with `409 RETURN_SETTLEMENT_DECIDED`. Until it is finished, the order's other cases, the case's own changes and the workflow step it needs are refused with `409 RETURN_SETTLEMENT_UNFINISHED`. A stored decision that cannot be read is refused with `409 RETURN_SETTLEMENT_DECISION_UNREADABLE`.
+  - A case an earlier version left behind is finished with the amounts of the corrective invoice it issued, or as the refund or credit it recorded.
+  - While a module that would know of such an attempt is switched off, a case filed before the upgrade is settled only on the operator's statement that nothing was done (`nothingDoneEarlier`, else `409 RETURN_EARLIER_ATTEMPT_UNKNOWN`), which the audit log records.
+  - The case page shows a started settlement read-only, says whether the refund may already have gone out, and offers _Finish the settlement_. The settlement read carries it as `decision`.
+  - `invoices` refuses an order's first VAT invoice while a return of it is being settled, with `409 INVOICE_RETURN_UNFINISHED`. An automatic invoice waits and is issued by itself once the return is finished; the order page and `GET /api/v1/admin/orders/:orderId/deferred-invoice` show the wait, and why it is still not issued once the return is finished. Its sale date is the day it was due.
+  - `contracts` adds the five error codes, `unfinishedSettlementReadPort`, `settlementDecisionViewSchema` and `deferredInvoiceSchema`.
+  - `payments` records a gateway refund also when the order has no paid payment row, so a retry with the same key is recognised. It is still not capped.
+
+- 2d89efd: Issue #2903: three new read ports answer what an unfinished return settlement did before it stopped. Nothing resolves them yet; the settlement that does follows. No existing port changes.
+
+  - `paymentRefundRecordReadPort` (`payments`): the gateway refund asked for under an idempotency key, with its amount and state. `pending` means that the gateway's answer is unknown. No record does not mean no refund: an offline order's refund is recorded by the return only.
+  - `creditTopupReadPort` (`credit_limits`): the credit a return case's settlement gave, whichever Organization received it.
+  - `issuedCorrectionReadPort` (`invoices`): the corrective invoice issued under an idempotency key, with the units and the gross amount it credits on each line.
+
+- a4b5bfe: Issue #3282: a corrective invoice names the invoice it corrects and states a reduction instead of an amount to pay.
+
+  - The PDF of a correction issued from this release on prints the corrected invoice's number and issue date, its KSeF number once recorded, and _Kwota zmniejszenia (na korzyść nabywcy)_ in place of the paid, amount due, overpayment and total rows. The payment date and method are left out when the correction has none. A correction issued earlier keeps its print: the new column `invoices.correction_wording` is `null` on it, and nothing is backfilled.
+  - `InvoiceDetail.amountDue` is 0 on every correction that lowers the amount, earlier ones included. A platform correction always does; an imported one does when its total is negative. Stored amounts and their signs do not change.
+  - `InvoiceDetail` has three new optional fields: `correctedInvoice` (`id`, `number`, `issuedAt`, `ksefReferenceNumber`), `reductionAmount` and `correctionWording`. `@endora-commerce/contracts` exports `correctedInvoiceRefSchema` and `correctionWordingSchema` with their types.
+  - Invoice templates have the merge fields `invoice.correctedNumber`, `invoice.correctedIssuedAt`, `invoice.correctedKsefNumber` and `invoice.reduction`. A template that uses the header and totals blocks needs no change.
+  - The admin invoice screen links the corrected invoice and shows the reduction in place of _Paid_ and _Amount due_.
+
+- cbf8f61: **Breaking.** For a deployment that replaces or decorates `debitNotePort`: `DebitNotePort` gains the required `emailForReturn(input)`. Code that only calls the port changes nothing.
+
+  The buyer sees how a return or a complaint was settled, and is told by e-mail (issue #3284).
+
+  - `returns`: the storefront's read of a case carries what was withheld on each line with its reason, whether the parcel was refused, and the issued debit note; a guest's tracking view carries `resolutionType`. The reason typed for a refused parcel and the internal note stay with the shop.
+  - `returns`: settling a case sends one e-mail, `return_settled` or `return_guest_settled`, in place of the status e-mail of that transition. **Buyers begin to get it after the upgrade**; an operator edits or switches it off under Transactional emails.
+  - `invoices`: `invoices.email.send_on_issue` covers corrective invoices (`invoice_correction_issued`) and debit notes (`debit_note_issued`) too. Nothing is sent for documents issued before the upgrade. The debit note's e-mail leaves once the return is settled, and links the return only for a buyer who can open it; otherwise it carries the PDF.
+  - `debitNotePort.emailForReturn({ returnCaseId, buyerReadsReturn })` is asked once the return is settled. What to write in a replaced port: e-mail the return's note to the buyer of the order, once, and leave out the link to the return when `buyerReadsReturn` is `false`; a port that sends no e-mail returns without doing anything. A decorator forwards the call.
+  - `returns`: a credit for an organization without a credit limit promises the buyer no credit: the page and the e-mail (`outstandingCredit`) say that the shop settles it, and `creditDebt.restOutstanding` is set without a debt too.
+  - `invoices`: `GET /api/v1/orders/:id/debit-notes/:noteId/pdf` gives the debit note of a return to whoever may see the order.
+  - `orders`: the invoices of an order one pays for carry their `kind`, so the shop names a correction as a correction.
+
+- b804746: `GET /api/v1/orders/:id/transfer-details` tells a buyer how to pay an order they placed with a bank transfer: the ready proforma, or else the account from the _Seller company data_ setting of the order's sales channel with the order's number as the title of the transfer, or else that the shop sends the details. Only the person who placed the order gets it, and only while the order awaits payment. `@endora-commerce/contracts` holds the reply as `orderTransferDetailsResponseSchema`.
+- 02ea9ae: The confirmation e-mail of an order paid by bank transfer says how to pay, under the payment method: the ready proforma, or else the account from the _Seller company data_ setting of the order's sales channel with the order's number as the title of the transfer, or else that the shop sends the details. An edited template needs no change as long as it shows the payment method. `invoices` publishes `orderTransferDetailsPort` for it, and `@endora-commerce/contracts` has `orderAwaitsTransfer`.
+- f30aa02: The e-mail with an invoice, or a corrective invoice, of an order paid by a related payer also goes to the payer: to its active members whose role holds _View orders we pay for_, one message each, with a link to the order among _Orders we pay for_. Somebody who is also the buyer gets one. It does not depend on the link's switch for order e-mails. `related_payers` publishes `paidOrderRecipientsPort` for it; with that module off, the buyer alone is written to, as before (issue #3387).
+- fc367e3: A debit note is issued in the languages of the VAT invoice it refers to: the seller's and, beside it, the order's when that is another one. Its lines name the products as that invoice does. Before the first VAT invoice it takes the languages that invoice would have. The labels of both languages are stored with the note, so a later translation does not change it. Notes already issued do not change.
+- fce937b: **Breaking.** Invoices, proformas, corrections and debit notes are dated the day it is in their sales channel's time zone (`sales_channels.time_zone`), no longer the day in UTC. Code or SQL that takes the date out of `issuedAt` or the column `issued_at` reads `issuedOn`, `documentDayOf(document)` or the column `issued_on` instead.
+
+  - The printed issue date, the default sale date, the year and month in the number and the year of the counter are that one day, stored with the document. Before, the number took the server's day. Documents already issued keep their dates and numbers.
+  - The invoice list and the invoice page show this day, and the list's date filter compares it. A plain day in `filter[issuedFrom]` and `filter[issuedTo]` is included; a value that is no date answers `400`.
+  - A document is not issued while the zone cannot be read.
+
+- 4c01712: The document template editor says how many English labels and footers an earlier version filled into the blocks of an invoice template, and clears them with one button (issue #3443). Only a text equal to the former default of its own field is cleared, the change is one step to undo, and nothing is stored until the template is saved. A module declares such texts with the new optional `formerEnglishDefaults` of `DocumentBlockEditorConfig`.
+- cce7e16: An operator can issue a proforma for an order placed in the shop. It fills in the empty `pending` proforma that checkout stored until now, and the invoice list no longer shows those. A second proforma is refused with `PROFORMA_ALREADY_ISSUED` and the issued number, a cancelled order with `PROFORMA_ORDER_CANCELLED`. A proforma always takes the shop's own number and is ready at once, also where a vendor numbers the invoices. `InvoicePlacementApplyPort.createProformaForOrder` is deprecated.
+- 74aee09: A new setting per sales channel, _Proforma for bank transfer orders_ (`invoices.proforma.issue_on_order`, off by default), issues the proforma of an order placed with a bank transfer. It is issued after the order is saved, before the confirmation e-mail, and tried again by an `afterCommit` handler of `order.place` if that fails. A failure never fails the order (issue #3448). While the seller's VAT number, company data or bank account is missing in the sales channel, none is issued: `GET /api/v1/admin/orders/:orderId/proforma-on-order` and a notice beside the setting, which names the sales channel, say what is missing or not valid. An order with a total of 0 gets none.
+- 17a7aa6: An invoice whose number the accounting system assigns is e-mailed when the number arrives only while `invoices.email.send_on_issue` is on for its sales channel (issue #3452). **Change of behaviour:** it was sent whatever the setting said. A shop that relied on it turns the setting on.
+- a760526: A proforma sent by e-mail uses a template of its own, `proforma_issued`, instead of the invoice's: it names the document a proforma and asks for the payment. A changed `invoice_issued` template stays in use for invoices and corrections, and no longer applies to proformas (issue #3459).
+- 3daab38: **Breaking.** An implementation of the port `CatalogProductReadPort` in an overlay adds the method `describeVariants(variantIds, languages)`, which is required; and `variantLabel` of a quote line reads `Colour: Red`, the names of the attributes and options, where it read their keys, `color=red`. An integration that takes the old form apart has to read `variantId` in its place. Lines stored before keep theirs.
+
+  An order line of a product sold in variants names the variant that was ordered, in the shop, in the admin, in the confirmation e-mail, on the invoice and in a return.
+
+  - `variantSnapshot` of an order line, until now always `null`, holds the `{ sku, label }` the variant had when the order was placed, for example `Colour: Red · Size: M`. `productSnapshot.sku` stays the product's.
+  - The details of one order answer `variantCurrent` on a line placed before: the SKU and the label the variant has today, or `null` when it was deleted.
+  - A cart line and a line of an organization's cart answer `variantSku` and `variantLabel`.
+  - The name of an invoice line and of a return line ends with the variant's label. In the order confirmation e-mail the name of a line ends with it too, and its SKU is the variant's.
+  - A line of the order confirmation's `order.items` has `productName`, `productSku` and `variantLabel` too, for a template of your own that prints them apart.
+
+  Issue #3558.
+
+- 5a4605f: The fields inside the invoice blocks of the document template editor, and their choices, have texts in English and Polish (#3712).
+- c25addc: **Breaking.** The delivery and the payment surcharge of a new order take the VAT rate of its goods (issue #904). Their prices do not change: they are gross, and the VAT is taken out of them. When the goods have several rates, each price is split in proportion to the net value of the goods at each rate. Goods sold without VAT are delivered without VAT. A promotion that makes the delivery free or cheaper now lowers the delivery itself, so there is no VAT on it.
+
+  An order placed before the upgrade keeps both without VAT, on its pages and on every invoice, correction and return, whenever they are issued.
+
+  What changes in the data:
+
+  - `taxTotal` is the order's whole VAT. It used to leave out the delivery and the surcharge, because they carried none.
+  - `deliveryTotal` is what the buyer pays for the delivery, and `discountTotal` what was taken off the goods. A delivery discount used to be in `discountTotal`.
+  - **Add up the net rows or the gross rows, never a mix.** `subtotal + taxTotal + deliveryTotal + paymentSurcharge - discountTotal` no longer makes `total`. `subtotal + deliveryNet + paymentSurchargeNet + taxTotal - discountTotal` does, and so does `subtotalGross + deliveryTotal + paymentSurcharge - discountTotal`.
+  - Every order reply and both total previews carry `subtotalGross`, `deliveryNet`, `paymentSurchargeNet` and `vatRows`, the VAT per rate, so that a client computes none of them. `vatRows` is `null` on an order whose lines do not reproduce its VAT, one placed before 0.108.0.
+  - **The orders CSV export** follows the same meaning: `tax_total` holds the VAT of the delivery and the surcharge, `delivery_total` is what was charged and `discount_total` is without the delivery discount. Adding `subtotal`, `tax_total` and `delivery_total` counts the VAT of the charges twice. The new last column `vat_method` says which rule a row follows: `per_rate_charges` for this one.
+  - `appliedPromotions[].amount` still holds what each promotion took off, a free delivery included, so these amounts no longer add up to `discountTotal`.
+  - When the products are free, or cost too little to take a rounding difference, a charge can be lowered by it. The previews and the order carry the lowered amount.
+  - `chargeLines` holds the split of both charges as the order stored it, and `orders.vat_method` is `per_rate_charges`.
+  - An invoice, a proforma or a correction can hold several lines of the kind `delivery` or `payment_surcharge`, one per rate. Every line of a correction now records its `lineKind`; its goods, price reduction and discount lines used to carry `null`.
+  - `OrderRecord.vatMethod` is new and optional.
+  - `OrderReturnContext.chargeLines` is new and required: an overlay that builds this context must set it. `null` says the charges carry no VAT. `OrderReturnContext.vatMethod` stays `per_rate` for the new orders.
+
+  The checkout, the order pages and the confirmation e-mail show net rows to a buyer who sees net prices and gross rows to one who sees gross prices only, with the VAT per rate. The administration panel shows net rows. `OrderTotalsLabels` gains `subtotalGross`, `taxIncluded`, `net` and `gross`, with their `emailComponents.orderTotals.*` keys, and the `core` keys `orderCreate.summary.delivery`, `.discount`, `.paymentSurcharge`, `.subtotal`, `.tax` and `.total` are removed: the screen uses the `orderDetail.totals.*` keys.
+
+- c7bf6fa: **Breaking.** A coupon or a promotion now lowers the VAT of the goods it applies to (issue #926). A discount is a gross amount, as before, and the buyer pays the same total, except for a grosz where rounding allows no other. What changes is the VAT inside it: 10 % off goods of 100.00 net at 23 % and 50.00 net at 5 % leaves 90.00 and 45.00 net with 22.95 VAT, 157.95 together. Until now the whole VAT stayed on the order, and the invoice took the discount off on a line at 0 %.
+
+  **An integration that reads invoice lines has to change.** The separate discount line at 0 % is gone, and a goods line's `netValue` is now after the line's discount. One that sends `unitNetPrice x quantity` to an external system loses the discount, or sends lines that do not add up to the invoice. Send `netValue` as the line's net, with `discountNet` as its discount: `quantity x unitNetPrice - discountNet = netValue`. Example: 1 x 100.00 at 23 % with 10 % off is `unitNetPrice` 100.00, `discountNet` 10.00, `netValue` 90.00, `grossValue` 110.70.
+
+  An order placed before the upgrade keeps its discount without VAT, on its pages and on every invoice, correction and return, whenever they are issued.
+
+  What changes in the data:
+
+  - `taxTotal` of an order is the VAT after the discount.
+  - **To add up the net rows, take off `discountNet`, not `discountTotal`.** `subtotal - discountNet + deliveryNet + paymentSurchargeNet + taxTotal` makes `total`. The gross rows still take off `discountTotal`. Every order reply and both total previews carry `discountNet`.
+  - Each order line carries `discountAmount` and `discountNet`, what the discount takes off it, gross and net. `lineTotal` stays the line's gross before the discount. `orders.vat_method` is `per_rate_discount`.
+  - An invoice of an order placed under the new rule has no line of the kind `discount`. One of an order placed before still has it.
+  - The delivery and the payment surcharge are split over the VAT rates by the goods' net **after** the discount.
+  - A discount never goes beyond the lines it applies to. A promotion on products that an earlier promotion made cheaper takes only what is left of them, and its amount in `appliedPromotions` is what it really took. It used to take the rest off other products. `DiscountResult.lineWeights` names the lines.
+  - A free unit's gross is computed on its line's net rounded to two places, as the order stores it. This can move a discount by 0.01 where unit prices have four places.
+  - The basket's `grandTotal` is the goods' net after the discount's net, and its `vat` carries `discountNet`. The basket used to take the gross discount off the net subtotal. The admin basket's `total` changes in the same way.
+  - In the orders CSV export `tax_total` is the VAT after the discount, and `vat_method` says `per_rate_discount`.
+  - `PromotionApplication` gains the optional `lineDiscounts`, the discount of each line of the snapshot, gross. An overlay's own promotion engine that does not answer it keeps working: the order spreads its discount over the lines by their gross. `DiscountResult` gains the optional `lineWeights`.
+
+  A buyer who sees net prices reads the discount net in the basket, the checkout, the order pages and the confirmation e-mail, with the coupon's gross amount beside its code. A buyer who sees gross prices reads it gross.
+
+- 7859271: An order whose returns lowered the amount to pay (issue #3765):
+
+  - An operator records on the order that the difference a customer paid above the lowered amount was returned: `POST /api/v1/admin/orders/:id/overpayment-returns` with `amount` and `returnedOn`, and `DELETE …/overpayment-returns/:returnId` to withdraw the record (`orders:write`). It lowers what is owed, and an invoice and the figures of the _refunded_ mark count it once. `OrderAmountDue` gains `overpaymentReturned` and `overpaymentReturns` for the admin; a refusal is `409 ORDER_OVERPAYMENT_RETURN_REFUSED`. The return's page only says that a difference is owed and links to the order: `owedAfterPayment` of a return is `true` in place of the amounts.
+  - Once a return of the order was settled as paid for (`payment_received`), a later one cannot be settled with `amount_due_lowered`: `409 RETURN_PAYMENT_STATED_RECEIVED`. The settlement read answers `paymentStatedReceivedBy`.
+  - A refund of a later return that a person sends is no longer taken for a part of what the gateway gave back.
+  - Money a payment provider reported in an amount other than the one due is kept in a list, `providerDetails.settlementMismatches` (the last twenty), and shown when an order is marked as paid and when its return is settled. `providerDetails.settlementMismatch` stays the latest one. The order's reads for the admin and the settlement read gain `unmatchedPayments`.
+  - The organization that pays for the order sees the lowered amount on the order, and the cancellation e-mail gets the variable `order.amountDue`. A text you saved yourself does not show it until you add it.
+  - The panel shows the amount to pay only until the order is paid.
+
+- 0798444: **Breaking.** A return of an order with no recorded payment (_awaiting payment_ or _failed_) is no longer paid out without asking (issue #3757). `POST /api/v1/admin/returns/:id/settlement` refuses its settlement as a refund or a credit with `422 RETURN_PAYMENT_NOT_RECORDED` until the request says `paymentNotRecorded`:
+
+  - `amount_due_lowered` (a refund only): nothing is paid out, and what the customer has to pay for the order goes down by the amount settled. It is refused with damages withheld (`422 RETURN_DAMAGES_WITHOUT_PAYOUT`), and when the order has been paid since (`409 RETURN_PAYMENT_RECORDED`).
+  - `payment_received`: the money did arrive, so it is refunded or credited as before. The order is not marked as paid by it. Ignored on an order whose payment is recorded.
+
+  The settlement read answers `paymentNotRecorded: true` for such an order, and the return's page in the panel offers the choice. An order on a credit limit, a paid order and cases settled before are not affected.
+
+  - An order carries `amountDue` (`lowered`, `due`, and for the admin `overpaid`, when a payment still took the full total), a return `amountDueLowered` and, for the admin, `owedAfterPayment`. `OrderReturnRefund` gains `amountDueLowered`, and `OrderReturnContext` gains the optional `paymentRecorded`.
+  - `orders` publishes `orderAmountDueReadPort`, and `orderPaymentStatusLockPort` in `@endora-commerce/mod-orders/ports`.
+  - An invoice and the figures of the _refunded_ mark count such a return as less received, never as a refund. A sum of `OrderReturnRefund.amount` of your own must leave out the rows with `amountDueLowered`; `totalLessLowered` in the contracts gives what an order marked as paid received.
+  - A payment reported for the lowered amount is applied, and the payment then holds that amount. A report of the first amount is still applied. Any other amount is a mismatch, whose `expectedAmount` is the lowered one.
+  - A started settlement that pays nothing out can be replaced by other choices, because no money has moved.
+  - A new payment of such an order is refused with `409 PAYMENT_AMOUNT_LOWERED`, because it would take the full total.
+  - The settlement e-mails get the variable `amountDueLowered`. A text you saved yourself does not show it until you add it.
+
+### Patch Changes
+
+- 585c1bb: Resolve invoice PDF labels and newly issued invoice, debit-note, and corrective-invoice wording using each record's sales channel, with explicit instance scope for channel-less records. Existing persisted invoice line names remain unchanged.
+- facefdb: The refunds of returns counted on an invoice are summed by `refundsOutsidePayments` of `@endora-commerce/contracts`, which the order page now uses as well. No amount changes (#2904).
+- 9c431a8: The server and the worker can start at the same moment also when a predefined CMS block or the default return statuses and reasons are missing: the later one waits for the first and finds them written, where it could stop or write them twice. When both store the default channel's invoice numbering pattern, the later one no longer warns that it could not.
+- 65a48a9: Issue #3306: a "paid" message from the accounting vendor no longer records a correction that lowers the amount as paid.
+
+  - `invoicePaidHostPort.recordPaidFromLedger` leaves `paidTotal` alone on a correction that lowers the amount, logs a warning and records the audit entry `invoice.vendor_paid_not_applied` on the document. A message sent again adds no second entry. An invoice, and an imported correction that raises the amount, are recorded as paid as before.
+  - A migration sets `paid_total` back to 0 on the corrections issued by the platform whose whole amount was recorded as paid. No other code wrote that value. The migration prints how many it changed. Imported corrections are not changed.
+  - The PDF of a correction issued before issue #3282 prints its paid amount, so it reads again as it did on the day it was issued.
+
+- c9c67e8: **Breaking.** For a deployment that replaces or decorates `paymentRefundPort` or `creditTopupPort`: they gain the required `stateNotMadeCommand` and `restoreDebtFromReturnCommand`. Code that only calls the port changes nothing.
+
+  A started settlement whose refund nothing confirms can be taken back, and what the provider reports afterwards is not lost (issue #3342).
+
+  - `POST /api/v1/admin/returns/:id/refund-statement` with `outcome: 'not_made'` also takes an open return whose settlement was started and not finished. The statement, the debt given back and the decision that goes are one transaction; the return stays open and can be settled, rejected or cancelled. `closedCaseRefundSchema` adds `open`.
+  - A refund the provider reports after the statement that none was made is unconfirmed again and shown on the return page, on one settled another way too: `reportedAfterStatement` on `closedCaseRefundSchema` and `PaymentRefundRecordView`. It counts against the payment. A settlement as a refund that states nothing about it is refused with `RETURN_REFUND_STATEMENT_REFUSED` (`reported_after_statement`), and no gateway is asked.
+  - The return page warns when the provider reports more refunded on a payment than the platform's refunds explain, as after a refund paid twice: `excess` on both, and the outcome `settled`.
+  - `paymentRefundPort.stateNotMadeCommand` and `creditTopupPort.restoreDebtFromReturnCommand` answer a Command (`SettlementChildCommand`) for `returns` to run as a child of its own. What to write in a replaced port: the write that `stateNotMade` or `restoreDebtFromReturn` does, as a Command on the transaction it is given; `stateNotMadeCommand` answers `null` when no refund is recorded under the key, and also takes a refund already known not to have been made: it keeps the statement and answers `true`. A decorator forwards the call with all its arguments, `statement` included: without it nothing records who stated it and why. A replaced `paymentRefundRecordReadPort` that leaves out the optional `reportedAfterStatement` and `excess` compiles, and the return page then gives neither warning.
+  - The documentation says to finish started settlements before uninstalling `payments`, `invoices` or `credit_limits`, and never to use `--hard` while one is started.
+
+- 45d71ee: The invoice e-mail is written in the language of the order, not in the sales channel's default language.
+- 9af5841: The e-mails about an issued document are no longer lost when the backend restarts or the mail server does not answer for a moment (issue #3513).
+
+  - `invoices`: the e-mail about an invoice issued automatically, an invoice whose number the accounting system assigned, and a correction leaves from the new queue `invoices.issued.email`. A failed sending is tried up to five times; whoever was already told is left out, except when the process stops right after the mail server took the message. A process that stops between storing the document and queuing its e-mail sends none; for an invoice numbered by the accounting system, the system's repeated report of the number then sends it, within seven days of the invoice's creation. `invoices.email.send_on_issue` is read when the job runs. Without a queue connection the e-mail is sent at once, as before.
+  - `returns`: the debit note's e-mail is a job of `returns-notifications`, which decides at each attempt whether the buyer may open the return. Without a queue connection, or while `invoices` is off when the job runs, the e-mail is not sent and the log says so.
+  - `debitNotePort.emailForReturn` is asked from that job. It answers once the e-mail is sent and fails when the sending is worth another attempt; in a replaced port, let the mail server's error through.
+
+- da8aa8d: The amount, percentage and rate fields of the admin take a comma and a dot as the decimal sign in every browser (#3817). They were the browser's own number field, which drops the sign the browser's language does not use, so `150,50` became `15050`. Text that is not a number, or has too many decimal places, is refused at the field.
+
+  `@endora-commerce/admin-kit/ui` gains `DecimalInput`, the field to use for an amount in a module's screen, and `focusInvalidDecimal` for a screen that saves without the browser's form validation. The controls `platform.number` and `platform.decimal`, a number in a custom field, a number setting and a product attribute of the type _number_ or _price_ use it.
+
+- 601e63a: The e-mails with an invoice, a proforma or a debit note write the total as the e-mail's language does, `246,00` in Polish (#3822).
+- e74cc7f: The order page says what is true of the payment, the shipment and the invoice (#3838). _Payment & invoices_ names an order that was marked as paid or refunded without a payment attempt, with the date; a pending shipment explains that its status is the carrier's answer. _Issue invoice_ is no longer offered on an order that has an invoice, nor to a role that may not issue one, and the refusal behind it names the existing invoice (`409 VERSION_CONFLICT`, `details.code: "invoice_exists"`).
+
+  `GET /api/v1/admin/orders/:id/payments` answers `order: { paymentStatus, changedAt }` beside `data`.
+
+  The e-mail about an order staff placed for a buyer (`admin_created_order`) says who placed it and links to the order (new variable `order.url`) instead of sending the buyer to pay at checkout. A template the shop has edited keeps its text; _Reset to default_ brings the new one.
+
+- 509d4d5: Six admin screens (#3838). `Combobox`, and with it every country field, takes text that names one option when the field is left ("PL"), and the only option left by the text on Tab; a list filtered by the server is unchanged. The refusal to issue an invoice names the one seller field that is missing (`details.fields`, and `details.code` when it is one). `/dictionary` asks for the translated languages of a whole list at once: `GET /api/v1/admin/dictionary/translations/:entryType`. The asset library puts an asset's details above the list on a narrow screen and moves the reader there. The new-product form no longer says that the SKU cannot be changed later. A structured setting whose default holds nothing says "Default: empty" instead of `{}`.
+- 3e7d693: The panel writes every amount, count and rate in its own language: `PLN 1,234.56` in English, `1234,56 zł` in Polish, on the quote request screens too. It used to follow the currency, the browser or the screen. A tax rate shows no trailing zero and keeps its decimals (`23%`, `5.5%`). Fields, exports and the API are unchanged (#3882).
+
+  The history of a quote request writes each price with its currency (`PLN 110.00 → PLN 105.00`), and the difference from the reference price reads `−16.67%`. In the `core` bundle, `rfq.detail.history.change.line_agreed_unit_price` and `rfq.detail.history.change.line_proposed_unit_price` no longer have the `{currency}` placeholder: `{before}` and `{after}` carry it. An override that still has `{currency}` keeps working; there it is empty. `rfq.detail.history.money` is no longer used and is gone.
+
+- 669fa55: Corrections to the consumer's withdrawal, found by walking it as a buyer and as the shop (issue #905).
+
+  - The order confirmation offers _Withdraw from contract here_ only when the order has a product that can be returned.
+  - The acknowledgement of a withdrawal no longer says that the page of the case tells how to send the goods back. It does not. A template you saved yourself keeps its text.
+  - `notIncludedItems` is listed among the variables of that e-mail.
+  - Returns in the notification bell are hidden while the returns module is off. Entries written before this version stay.
+  - _Refund due_ is shown on a phone too, in the list of returns.
+  - The list of debit notes names the return without a link while the returns module is off.
+
+- 6e0a100: An invoice's page writes the sale date and the payment due date in the panel's language, as it writes the date of issue. They were shown as `2027-01-01`.
+- 7682b1b: A refund that a person sends counts as given back from the moment an operator marks it as paid out, on an invoice, a proforma and in the figures of the _refunded_ mark (issue #3819). For an order paid through a gateway it was counted nowhere; a bank transfer was counted from the settlement on, before the money went out. A refund settled before the platform recorded payouts counts as it did.
+
+  - `OrderReturnRefund` gains the optional `payout`: `due` or `paid_out`.
+  - `PaymentRecord` gains the optional `reportedOfPaidByHand`, given by `paymentReadPort.listByOrderId`: the part of `refundedAmount` that is the provider's report of a refund paid by hand. `refundedThroughPayments` and `refundsOutsidePayments` in the contracts count the same money once.
+
+- 0202451: An order bought on a credit limit, returned in part before its VAT invoice and then paid, is invoiced with what the customer paid (issue #3764). The invoice stated the full total as paid. The figures of the _refunded_ mark count the same way.
+
+  - `OrderReturnRefund` gains the optional `creditDebtLowered`: the part of `amount` that lowered a debt on a credit limit. A sum of the refunds of your own must leave it out; `amountGivenBack` in the contracts gives the rest.
+  - On a return whose settlement was started and not finished, focus moves to the form with _Settle again with other choices_, and back to the started settlement with _Back to the started settlement_.
+
+- 9f6ddef: A return refunds the discount of the line that comes back (issue #3406). A line paid in full is refunded in full, a free one refunds nothing, and a coupon on the whole order counts on each line in proportion to the units returned. Example: 3 x 312.34 net free and 1 x 9.53 net paid, both at 23 %. Returning the paid item refunds 11.72, and returning a free one 0.00. It was 0.12 and up to 11.61.
+
+  The refund, the corrective invoice and a proforma issued after the return now agree, with several VAT rates and with the VAT of the delivery and the payment surcharge. So does the first invoice of an order with a refused parcel. Where only the delivery and the payment surcharge are left at a VAT rate, that rate's VAT is counted from the gross: 5.27 at 23 % is 4.28 net and 0.99 VAT. An integration has to take a rate's VAT from `vatSummary` and not work it out from the net.
+
+  An amount withheld on a return is now placed on the proforma beside the delivery and the surcharge of its VAT rate. The total could be 0.01 off.
+
+  A free line that comes back refunds 0.00, and a proforma issued afterwards stays at what was paid. It could be 0.01 more.
+
+  An order placed before the upgrade is refunded as before: its record does not say which products a discount came from.
+
+  `OrderReturnContextLine` gains the optional `discountAmount`, what the discount took off the line, gross. An overlay that builds this context and does not set it keeps the old split by value. `OrderReturnedQuantity` gains the optional `refund`, the default refund of the line; without it a proforma after a return can be 0.01 more than the money kept.
+
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [185593d]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [cc92d64]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [36b6296]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [4c01712]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [b756dc9]
+- Updated dependencies [fa139d3]
+- Updated dependencies [da84fb8]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f430163]
+- Updated dependencies [f430163]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [fd55519]
+- Updated dependencies [470fd2f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [dd161dd]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/page-builder-admin@0.118.0
+  - @endora-commerce/page-builder-core@0.118.0
+  - @endora-commerce/email-components@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

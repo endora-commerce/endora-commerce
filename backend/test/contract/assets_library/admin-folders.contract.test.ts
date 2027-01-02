@@ -124,6 +124,62 @@ describe('admin folder CRUD (T053)', () => {
     expect(r.json()).toMatchObject({ error: { code: 'ASSET_FOLDER_CYCLE' } });
   });
 
+  describe('a folder id in the other letter case', () => {
+    const create = async (name: string, parentId: string | null): Promise<string> => {
+      const r = await h.app.inject({
+        method: 'POST',
+        url: '/api/v1/admin/assets/folders',
+        cookies: adminCookie,
+        payload: { parentId, name: `T053-spelling-${name}-${Date.now()}` },
+      });
+      expect(r.statusCode, r.body).toBe(201);
+      return (r.json() as { data: { id: string } }).data.id;
+    };
+    const move = (id: string, parentId: string) =>
+      h.app.inject({ method: 'PATCH', url: `/api/v1/admin/assets/folders/${id}`, cookies: adminCookie, payload: { parentId } });
+
+    it('rejects a move into the folder itself or its own subtree', async () => {
+      const top = await create('top', null);
+      const child = await create('child', top);
+      const grandchild = await create('grandchild', child);
+      for (const [id, parentId] of [
+        [top.toUpperCase(), grandchild],
+        [top, grandchild.toUpperCase()],
+        [top.toUpperCase(), grandchild.toUpperCase()],
+        [top, top.toUpperCase()],
+        [top.toUpperCase(), top],
+      ] as const) {
+        const r = await move(id, parentId);
+        expect(r.statusCode, `${id} under ${parentId}: ${r.body}`).toBe(422);
+        expect(r.json()).toMatchObject({ error: { code: 'ASSET_FOLDER_CYCLE' } });
+      }
+      const em = h.em().fork();
+      expect((await em.findOneOrFail(AssetFolder, { id: top })).parentId ?? null).toBeNull();
+    });
+
+    it('counts and deletes a subtree that already runs in a circle', async () => {
+      const a = await create('circle-a', null);
+      const b = await create('circle-b', a);
+      const c = await create('circle-c', b);
+      await h.em().getConnection().execute('update "asset_folders" set "parent_id" = ? where "id" = ?', [c, a]);
+
+      const count = await h.app.inject({
+        method: 'GET',
+        url: `/api/v1/admin/assets/folders/${a.toUpperCase()}/permalink-count`,
+        cookies: adminCookie,
+      });
+      expect(count.statusCode, count.body).toBe(200);
+      const deleted = await h.app.inject({
+        method: 'DELETE',
+        url: `/api/v1/admin/assets/folders/${a.toUpperCase()}`,
+        cookies: adminCookie,
+        payload: { ifNonEmpty: 'deleteRecursively' },
+      });
+      expect(deleted.statusCode, deleted.body).toBe(200);
+      expect(await h.em().fork().count(AssetFolder, { id: { $in: [a, b, c] } })).toBe(0);
+    }, 20_000);
+  });
+
   it('refuses to delete a non-empty folder with strategy=cancel', async () => {
     const parentR = await h.app.inject({
       method: 'POST',
