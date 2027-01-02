@@ -1,5 +1,26 @@
 # @endora-commerce/demo-composition
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/contracts@0.118.1
+  - @endora-commerce/mod-admin-roles@0.118.1
+  - @endora-commerce/mod-admin-users@0.118.1
+  - @endora-commerce/mod-catalog@0.118.1
+  - @endora-commerce/mod-credit-limits@0.118.1
+  - @endora-commerce/mod-crm@0.118.1
+  - @endora-commerce/mod-custom-fields@0.118.1
+  - @endora-commerce/mod-customer-accounts@0.118.1
+  - @endora-commerce/mod-filter-landing-pages@0.118.1
+  - @endora-commerce/mod-inventory@0.118.1
+  - @endora-commerce/mod-megamenu@0.118.1
+  - @endora-commerce/mod-organizations@0.118.1
+  - @endora-commerce/mod-price-lists@0.118.1
+  - @endora-commerce/mod-projects@0.118.1
+  - @endora-commerce/mod-tasks@0.118.1
+  - @endora-commerce/platform@0.118.1
+
 ## 0.118.0
 
 ### Minor Changes
