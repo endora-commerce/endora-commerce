@@ -11,6 +11,7 @@ import { TEST_ADMIN_ID } from '../../helpers/test-actors.js';
 import { withModulesDeactivated } from '../../helpers/modules-deactivated.js';
 import { seedAnalyticsOpportunity } from '../../helpers/seed-crm-analytics.js';
 import { insertCompanyOrganization, mergeSql, seedRows } from '../../helpers/organization-merge-conformance.js';
+import { deleteRowsSince, rowsBefore, type RowsBefore } from '../../helpers/own-rows.js';
 import { runWithTenantContext, type TenantContext } from '../../../src/tenancy/tenant-context.js';
 // The class the ORM registered from the package's `entities` array, not a second copy from source.
 import { Address, Promotion } from '../../helpers/package-entities.js';
@@ -88,6 +89,7 @@ const SC001_EXCEPTIONS: Readonly<Record<string, (pair: Pair) => string>> = {
 
 describe('Organization merge — end to end (T072)', () => {
   let h: BackendServerHandle;
+  let before: RowsBefore;
   let channelId: string;
   let columns: DerivedColumn[];
   const admin: TenantContext = { mode: 'all', actor: { kind: 'admin', id: TEST_ADMIN_ID } };
@@ -98,6 +100,7 @@ describe('Organization merge — end to end (T072)', () => {
 
   beforeAll(async () => {
     h = await setupBackendServer();
+    before = await rowsBefore(h);
     const [channel] = await sql<Array<{ id: string }>>(`select "id" from "sales_channels" where "system_default" = true limit 1`);
     channelId = channel!.id;
     columns = await deriveColumns();
@@ -107,6 +110,8 @@ describe('Organization merge — end to end (T072)', () => {
   }, 120_000);
 
   afterAll(async () => {
+    // Every module's tables hold a row of this file by now; none of them stays for the next one.
+    if (before) await deleteRowsSince(h, before);
     await teardownBackendServer(h);
   });
 
