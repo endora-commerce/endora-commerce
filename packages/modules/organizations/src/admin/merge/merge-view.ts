@@ -49,7 +49,8 @@ export function permissionLabel(t: Translate, code: string): string {
  * finalize stopped on `CUSTOM_FIELD_VALUE_INVALID`, whose general sentence is
  * `custom_fields`'); otherwise the platform's codes live in the `core` bundle,
  * the host's in `organizations`, and a participant's in its own module's
- * bundle (`details.module`); a code no bundle knows shows as is.
+ * bundle (`details.module`), where a conflict's own sentence comes first;
+ * a code no bundle knows shows as is.
  */
 export function refusalMessage(t: Translate, refusal: { code: string; details?: Record<string, unknown> | undefined }): string {
   const details = refusal.details ?? {};
@@ -63,6 +64,12 @@ export function refusalMessage(t: Translate, refusal: { code: string; details?: 
   // whose general sentence (another module's) says nothing of a merge.
   const own = resolved(t, 'organizations', `merge.error.${refusal.code}`, params);
   if (own !== null) return own;
+  // A participant's conflict says itself what stands in the way, when it has a sentence.
+  const conflict = details['conflict'];
+  if (module !== null && typeof conflict === 'string') {
+    const said = noticeMessage(t, 'conflict', module, { code: conflict, details });
+    if (said !== conflict) return said;
+  }
   const key = `errors.${refusal.code}`;
   const token = typeof details['code'] === 'string' ? details['code'] : null;
   const scopes = ['core', ...(module === null ? [] : [module]), 'organizations'];
