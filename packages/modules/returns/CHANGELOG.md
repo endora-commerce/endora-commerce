@@ -1,5 +1,784 @@
 # @endora-commerce/mod-returns
 
+## 0.118.0
+
+### Minor Changes
+
+- c55ccd8: **Breaking.** The platform runs on `ioredis` 6 (6.2.0). `@endora-commerce/platform` depends on `ioredis` `^6.2.0`, and the `ioredis` peer range of every package that uses Redis moves from `^5` to `^6` (#2662), so an application that installs one of these packages must resolve `ioredis` 6. BullMQ uses the same copy.
+
+  An instance declares `ioredis` in its root `package.json`, and `endora upgrade` does not move that range: set it by hand before this upgrade (`pnpm pkg set 'devDependencies.ioredis=^6.2.0'`), or two copies are installed.
+
+  An overlay module that uses `ioredis` itself moves its own range to `^6`, so it shares the platform's copy. Three defaults differ in version 6, and the platform keeps the new ones:
+
+  - **RESP3.** A connection starts with `HELLO 3`. Replies keep the shape they had. Redis 6 and newer answer it; a proxy in front of Redis that refuses `HELLO` needs a look before the upgrade.
+  - **Reconnecting.** The wait between attempts doubles from 50 ms up to 5 s, with a random part, instead of growing by 50 ms up to 2 s. After a long outage of Redis a process may come back up to about 5 s after Redis does.
+  - **Keep-alive.** TCP keep-alive is on, after 30 s.
+
+- a5afebc: `demo reset` removes the files of the demo organization's return-case attachments and unclaimed uploads from object storage, after its transaction has committed. The report says how many files were removed and names each one it could not remove, with the reason. A demo composition may return `storedFiles` in its result, naming the module and the port that remove them; `@endora-commerce/mod-returns` publishes `returnStoredFilePort` for this.
+- a36bea7: **Breaking.** For authors of payment gateway modules: a refund handler answers `failed` only for a definite refusal before any money moved, and marks it with the new `nothingMoved: true` (issue #2903).
+
+  - `PaymentRefundResult.state` `failed` no longer covers an unknown result. A timeout, a lost connection or an error after the gateway accepted the refund is thrown. A handler that answers `failed` from a catch-all has to be changed.
+  - A handler that is not changed stays safe: a `failed` without `nothingMoved`, and any `failed` answer to a repeated request, leaves the refund unconfirmed. The return then cannot be settled another way until the gateway confirms the refund, the provider reports it on the payment, or the operator states, after checking with the provider, what became of it: that it was made (`refundMade`, with the provider's reference and the date), or that it was not (`refundNotMade`). Both are recorded in the audit log and need no installed gateway (issue #3342). The settlement read carries `refundUnconfirmed`, and says when the second is not taken; a statement that is not is refused with the new `409 RETURN_REFUND_STATEMENT_REFUSED`.
+  - `PaymentRefundPort` gains `stateNotMade(idempotencyKey)` and `stateMade(idempotencyKey, made)`, and `PaymentRefundRecordView` gains `reported` and `otherStatedMade`; a deployment that replaces the ports implements them.
+  - A gateway refund made before the order had a paid payment now counts against that payment.
+
+- 55f63ea: A return's settlement that failed half-way is finished with what it decided, and never pays twice (issue #2903).
+
+  - `returns` stores what a refund or credit settlement decided on the case right before its money moves. A retry repeats it: the same amounts, documents and day. Other choices are refused with `409 RETURN_SETTLEMENT_DECIDED`. Until it is finished, the order's other cases, the case's own changes and the workflow step it needs are refused with `409 RETURN_SETTLEMENT_UNFINISHED`. A stored decision that cannot be read is refused with `409 RETURN_SETTLEMENT_DECISION_UNREADABLE`.
+  - A case an earlier version left behind is finished with the amounts of the corrective invoice it issued, or as the refund or credit it recorded.
+  - While a module that would know of such an attempt is switched off, a case filed before the upgrade is settled only on the operator's statement that nothing was done (`nothingDoneEarlier`, else `409 RETURN_EARLIER_ATTEMPT_UNKNOWN`), which the audit log records.
+  - The case page shows a started settlement read-only, says whether the refund may already have gone out, and offers _Finish the settlement_. The settlement read carries it as `decision`.
+  - `invoices` refuses an order's first VAT invoice while a return of it is being settled, with `409 INVOICE_RETURN_UNFINISHED`. An automatic invoice waits and is issued by itself once the return is finished; the order page and `GET /api/v1/admin/orders/:orderId/deferred-invoice` show the wait, and why it is still not issued once the return is finished. Its sale date is the day it was due.
+  - `contracts` adds the five error codes, `unfinishedSettlementReadPort`, `settlementDecisionViewSchema` and `deferredInvoiceSchema`.
+  - `payments` records a gateway refund also when the order has no paid payment row, so a retry with the same key is recognised. It is still not capped.
+
+- b1a95f1: **Breaking.** The platform runs on BullMQ 6 (6.9.2). `@endora-commerce/platform` depends on `bullmq` `^6.9.2`, and the `bullmq` peer range of every module package that runs a queue moves from `^5` to `^6`, so an application that installs one of these packages must resolve `bullmq` 6. `ioredis` stays at 5: the platform still depends on `^5.10.1`, the modules' peer range is still `^5`, and BullMQ 6 uses that same `ioredis` 5.
+
+  An overlay module that uses BullMQ itself changes three things:
+
+  - its own `bullmq` range, to `^6`, so it shares the platform's copy;
+  - `await worker.resume()`: `Worker#resume()` now returns a Promise (it restarts the stalled-job check before it settles). A worker registered through `ctx.worker` needs nothing: when a module comes back on, the platform now waits for each of its workers to resume, and a resume that rejects is logged rather than left unhandled, as a pause already was;
+  - the legacy repeat API is gone: `queue.add(name, data, { repeat })`, `addBulk` with `repeat`, `getRepeatableJobs()`, `removeRepeatable()`, `removeRepeatableByKey()` and the `Repeat` class. Use job schedulers instead: `queue.upsertJobScheduler(id, { pattern, tz } | { every }, { name, data, opts })`, `queue.getJobSchedulers()` and `queue.removeJobScheduler(id)`. `repeat.utc: true` becomes `tz: 'UTC'`. Every core module already schedules this way, so nothing changes for them.
+
+  `@endora-commerce/cli`'s command-coverage check no longer lists `removeRepeatable` and `removeRepeatableByKey` among the queue writes it recognises, because BullMQ 6 has neither.
+
+- afb6d87: **Breaking.** `@endora-commerce/mod-returns` no longer exports `RETURNS_DEFAULT_TIME_ZONE`. The default
+  zone is the sales channel's: read it with `salesChannelTimeZoneFor`, or take
+  `DEFAULT_SALES_CHANNEL_TIME_ZONE`, both from `@endora-commerce/contracts`.
+
+  Customers see dates in the time zone of the sales channel, set on the channel's page: in the store, in
+  e-mails, and in quote and comparison PDFs (issue #2991). `returns.time_zone` is empty by default and only
+  overrides the channel's zone. The quote PDF prints the day of the current revision, not of the download
+  (issue #3423).
+
+- 6c75fd3: The returns CSV export starts with a UTF-8 byte order mark, so a spreadsheet opens letters such as `ą` and `ż` right. A program that reads the file finds the mark before the first column's name, and must read it as UTF-8 with a byte order mark (#3046).
+- cbf8f61: **Breaking.** For a deployment that replaces or decorates `debitNotePort`: `DebitNotePort` gains the required `emailForReturn(input)`. Code that only calls the port changes nothing.
+
+  The buyer sees how a return or a complaint was settled, and is told by e-mail (issue #3284).
+
+  - `returns`: the storefront's read of a case carries what was withheld on each line with its reason, whether the parcel was refused, and the issued debit note; a guest's tracking view carries `resolutionType`. The reason typed for a refused parcel and the internal note stay with the shop.
+  - `returns`: settling a case sends one e-mail, `return_settled` or `return_guest_settled`, in place of the status e-mail of that transition. **Buyers begin to get it after the upgrade**; an operator edits or switches it off under Transactional emails.
+  - `invoices`: `invoices.email.send_on_issue` covers corrective invoices (`invoice_correction_issued`) and debit notes (`debit_note_issued`) too. Nothing is sent for documents issued before the upgrade. The debit note's e-mail leaves once the return is settled, and links the return only for a buyer who can open it; otherwise it carries the PDF.
+  - `debitNotePort.emailForReturn({ returnCaseId, buyerReadsReturn })` is asked once the return is settled. What to write in a replaced port: e-mail the return's note to the buyer of the order, once, and leave out the link to the return when `buyerReadsReturn` is `false`; a port that sends no e-mail returns without doing anything. A decorator forwards the call.
+  - `returns`: a credit for an organization without a credit limit promises the buyer no credit: the page and the e-mail (`outstandingCredit`) say that the shop settles it, and `creditDebt.restOutstanding` is set without a debt too.
+  - `invoices`: `GET /api/v1/orders/:id/debit-notes/:noteId/pdf` gives the debit note of a return to whoever may see the order.
+  - `orders`: the invoices of an order one pays for carry their `kind`, so the shop names a correction as a correction.
+
+- c9c67e8: **Breaking.** For a deployment that replaces or decorates `paymentRefundPort` or `creditTopupPort`: they gain the required `stateNotMadeCommand` and `restoreDebtFromReturnCommand`. Code that only calls the port changes nothing.
+
+  A started settlement whose refund nothing confirms can be taken back, and what the provider reports afterwards is not lost (issue #3342).
+
+  - `POST /api/v1/admin/returns/:id/refund-statement` with `outcome: 'not_made'` also takes an open return whose settlement was started and not finished. The statement, the debt given back and the decision that goes are one transaction; the return stays open and can be settled, rejected or cancelled. `closedCaseRefundSchema` adds `open`.
+  - A refund the provider reports after the statement that none was made is unconfirmed again and shown on the return page, on one settled another way too: `reportedAfterStatement` on `closedCaseRefundSchema` and `PaymentRefundRecordView`. It counts against the payment. A settlement as a refund that states nothing about it is refused with `RETURN_REFUND_STATEMENT_REFUSED` (`reported_after_statement`), and no gateway is asked.
+  - The return page warns when the provider reports more refunded on a payment than the platform's refunds explain, as after a refund paid twice: `excess` on both, and the outcome `settled`.
+  - `paymentRefundPort.stateNotMadeCommand` and `creditTopupPort.restoreDebtFromReturnCommand` answer a Command (`SettlementChildCommand`) for `returns` to run as a child of its own. What to write in a replaced port: the write that `stateNotMade` or `restoreDebtFromReturn` does, as a Command on the transaction it is given; `stateNotMadeCommand` answers `null` when no refund is recorded under the key, and also takes a refund already known not to have been made: it keeps the statement and answers `true`. A decorator forwards the call with all its arguments, `statement` included: without it nothing records who stated it and why. A replaced `paymentRefundRecordReadPort` that leaves out the optional `reportedAfterStatement` and `excess` compiles, and the return page then gives neither warning.
+  - The documentation says to finish started settlements before uninstalling `payments`, `invoices` or `credit_limits`, and never to use `--hard` while one is started.
+
+- 8de0da1: Messages about a return or a complaint are written in the language of its order; without an order, in the language of the customer's account when the sales channel offers it. A guest's complaint keeps the language the guest asked for the link in (`return_cases.language`, new), and every e-mail to the guest is written in it. The links in these e-mails open the shop in the same language. The shop's own copy stays in the channel's default language.
+- **Breaking.** A return of an order bought on a credit limit first lowers what is still owed for the order (issue #3377). Before, store credit raised the granted limit by an amount nobody had paid, and a refund to the credit limit left the whole order owed.
+
+  - Settled as store credit, the return raises the limit only by the part the customer has paid. Refunded to the credit limit the order was bought on, only that part is left to pay out.
+  - A return that leaves nothing owed releases the reservation with the new reason `returned`. Marking the order as paid later releases only the rest. Each return case counts once.
+  - `CreditTopupPort` gains `lowerDebtFromReturn`; `CreditTopupInput` gains the optional `owedOrderId`, `CreditTopupResult` gains `lowered`, and `OrderReturnContext` gains `owedOnCreditLimit`. A deployment that replaces these ports answers the new members.
+  - `ReturnCreditTopup` tells a credit from a refund (`resolution`) and says how much lowered the debt (`reservationLowered`).
+  - `credit_limit.adjusted.v1` is sent only when the granted limit rose.
+  - Returns settled before the upgrade are not changed.
+
+- c3ee7fe: **Breaking.** A refund of an order bought on a credit limit and not marked as paid first lowers what is owed for the order, whichever payment method it is made by (issue #3395). Before, a refund by bank transfer paid out money the shop had never received, and the order stayed owed.
+
+  - Only what the return is worth above the debt is paid out. The settlement form shows both amounts and asks for no payment method when nothing is paid out.
+  - A settlement request may state the `payoutAmount` it expects. Another amount than the one to be paid out is refused with the new `422 RETURN_PAYOUT_MISMATCH`, before anything moves. `refundPaymentMethodId` is needed only when something is paid out.
+  - The settlement read carries `creditDebt` (what is still owed), and a settled case `creditDebt` (what it lowered, and the rest), which the buyer's page shows as well.
+  - When the order is paid for between the decision and the money, nothing is lowered or paid out: the settlement is refused with `RETURN_PAYOUT_MISMATCH` and the new amounts, and the operator decides again. `lowerDebtFromReturn` takes the `expectedRemainder` for this and answers `unexpected`.
+  - `return.refund.settled.v1` carries the new optional `paidOutAmount`: the part of a refund that is paid out. `amount` stays the whole refund, so an accounting integration that books money going out has to read `paidOutAmount`.
+  - A settled credit whose rest raised no limit, because the organization has none, says `creditDebt.restOutstanding`, and the buyer's page says that the shop settles it.
+  - For a deployment that replaces `paymentRefundPort`: when it definitely declines the rest, the debt is owed again and the case can be settled another way. The platform's own port asks a gateway only for orders paid through one.
+  - `CreditTopupPort` gains `restoreDebtFromReturn` and `CreditTopupReadPort` gains `owedForOrder`; a deployment that replaces the ports implements them.
+  - Returns settled before the upgrade are not changed.
+
+- 8793642: **Breaking.** For a deployment that replaces or decorates `paymentRefundPort`: `PaymentRefundPort` gains the required `statePaidByHand(input)`. Code that only calls the port changes nothing.
+
+  A started return settlement whose corrective invoice can no longer be issued can be finished without it (issue #3412). Before, every attempt to finish was refused, and the case held back the order's other returns and its first VAT invoice for good.
+
+  - The case page offers _Finish without the corrective invoice_ once the invoice is refused and the money has moved, or the operator states that they paid it by hand. It sends no money.
+  - The operator may enter the number and date of the document that replaces the correction; the case page and the audit log hold it. Without one the case stays marked _Correction to issue_, with a filter on the returns list and an entry in the command palette, until the correction is issued or the document is entered.
+  - New: `withoutCorrectiveInvoice` on the settlement request, `PUT /api/v1/admin/returns/:id/corrective-invoice/replacement`, the list filter `correction=to_issue`, the outcome `replaced`, and the refusal `409 RETURN_CORRECTION_WAIVER_REFUSED`.
+  - **For clients that switch over the values:** the outcome of a corrective invoice can now be `replaced`, and `correctiveInvoice.reason` can now be `refused` or `replaced`.
+  - `paymentRefundPort.statePaidByHand(input)` records a refund the operator paid by hand as made, so nobody pays it again and it counts against what the payment can still refund. It takes the input of `refund`, sends no money and may be repeated. What to write in a replaced port: record the refund under `input.idempotencyKey` as `issued`, also when it was `pending_manual`, `failed` or never recorded, and answer `true`; answer `false`, changing nothing, while a gateway may have made it. A port that records no refunds answers `true`. A decorator forwards the call.
+
+- 6e2b3f5: **Breaking.** For a deployment that replaces or decorates `paymentRefundPort`: `PaymentRefundPort` gains the required `eraseStatementReasons(idempotencyKeys)`. Code that only calls the port changes nothing. A decorator also has to pass on the new arguments of `stateMade` (`reason`) and `stateNotMade` (`statement`): one with the old signatures still compiles, and frees the money with no record of who said so and why.
+
+  A gateway refund nothing confirms counts against its payment until somebody confirms the outcome, one an earlier version stored as failed included (issue #3419).
+
+  - **Change of behaviour:** a later refund of the same payment can be refused `422 PAYMENT_REFUND_EXCEEDS_REMAINING` where it was let through. The refusal lists the returns to look at in `unconfirmedKeys`, and the return page links them.
+  - On a return that has ended, an operator states once, with a reason, whether such a refund was made: `GET` and `POST /api/v1/admin/returns/:id/refund-statement` (`closedCaseRefundSchema`, `closedCaseRefundStatementRequestSchema`).
+  - `paymentRefundPort.stateMade` and `stateNotMade` take an optional reason. With it, `stateNotMade` takes `despiteReported`, the unexplained amount the operator saw reported, and answers `false` when the provider reports another one by then; `PaymentRefundRecordView` adds `askedAt`, `statement` and `reportedOnOtherPayments`, the last also in `refundUnconfirmedSchema`.
+  - `paymentRefundPort.eraseStatementReasons` clears those reasons; `returns` calls it when a customer's data is erased (Command `payment.erase_refund_statement_reason`). What to write in a replaced port: clear the reasons kept under these keys and answer how many were cleared; a port that keeps none answers `0`. A decorator forwards the call. The new members of `PaymentRefundRecordView` are optional: a replaced `paymentRefundRecordReadPort` without `statement` shows no statement on the return, and without `askedAt` a refund's date is not checked against the day it was asked for (`before_request`).
+  - `RETURN_REFUND_STATEMENT_REFUSED` adds the codes `case_open`, `before_request` and `already_stated`.
+
+- 0941166: An operator can mark a return as a consumer's withdrawal when the statement reached the shop by e-mail or letter, for example about a company's order (issue #3722).
+
+  - _Mark as a consumer withdrawal_ on the case asks for the day the statement was received and a reason. From then on the case has the refund deadline and its notifications, is listed under _Refunds due to consumers_, needs the consumer's consent to another resolution, and refunds the delivery and the payment surcharge by default when the whole order is withdrawn from in time.
+  - The mark can be corrected, and undone until the case is settled or money has moved for it. It sends the customer no e-mail.
+  - The audit log records that a reason was given, not its text. Anonymising the customer's account clears the reason; the day stays as a date alone.
+  - New: `PUT` and `DELETE /api/v1/admin/returns/:id/consumer-withdrawal-mark`, and `withdrawalMark` of the admin's return detail. `reimbursement.receivedAt` of that detail can be `null`.
+
+- d3ee019: **Return address** (`returns.return_address`) is a form on the Settings screen, no longer JSON text (#3777): recipient name, company, street and number, postal code, city, country (picked from the list) and telephone, the required ones marked, for the whole shop or for the sales channel being viewed. A refused save names its fields at the fields, and _Clear address_ empties it. A stored value the form cannot show whole is still shown as JSON.
+- b543368: The return address and who pays for sending the goods back (#3777, #3896).
+
+  - New settings, for the whole shop and per sales channel: **Return address** (`returns.return_address`, JSON, a `ReturnAddressSnapshot`; a malformed one is refused when it is saved, naming the field) and **Who pays for sending the goods back** (`returns.return_shipping_cost_bearer`: `unstated`, `customer`, `shop`; default `unstated`). For a consumer's withdrawal the setting decides; for an ordinary return the free-return window still makes it the shop's; a complaint never says it. While the setting is `unstated`, no case says who pays.
+  - What a case says about the cost is fixed when it is filed, in the new column `return_cases.stated_cost_bearer` (migration `Migration20261231T120000ReturnsStatedCostBearer`; no back-fill, so an older case says nothing). The recorded `returnCostBearer` follows the same rule, at filing and when a return delivery method is chosen.
+  - The confirmation of a withdrawal and the e-mails about an authorised return or complaint carry the new variables `returnAddress`, `costByShop` and `costByCustomer` (a guest's complaint: `returnAddress` only); the default templates use them in English and Polish. The address is left out when no goods come back or a return delivery method fetches them.
+
+  **Upgrade note.** The setting `returns.default_cost_bearer_outside_window` is removed (migration `Migration20261231T120500ReturnsRetireCostBearerOutsideWindow`). A shop that had it set to `shop` now has `returns.return_shipping_cost_bearer` set to `shop` at the same scope, and tells its customers that the shop pays; a value of `customer` is not carried over, so set the new setting to make the cost visible. Set `returns.return_address` to have the address shown. A template you edited does not get the new blocks: add `{{var returnAddress}}` inside `{{if returnAddress}}…{{/if}}`, and the cost sentences inside `{{if costByShop}}…{{/if}}` and `{{if costByCustomer}}…{{/if}}`, by hand.
+
+- 9269990: The admin shows everything a return or complaint holds (#3791). The case page has the reason, the description and the serial number under each product, and names the customer and the organization, as links for an administrator who may open them. The _Customer_ and _Organization_ columns of the returns list are filled. `ReturnCaseDetail` has two new optional members for this, `customer` (`id`, `name`) and `organization` (`id`, `name`, `hasPage`), in the admin's view only; `customerName` and `organizationName` of `AdminReturnRow` are no longer always `null` for a customer with an account.
+- 8ed48ca: The lists of returns no longer show a refund of 0.00 for a case that is not settled (#3800). The buyer's list and the admin's list show the expected amount, named as such, or a dash where there is none, and the CSV export leaves `totalRefundAmount` empty until the settlement. `ReturnCaseSummary` has two new optional members for this, `resolutionType` and `expectedRefundAmount`. `GET /api/v1/returns/:id` names the reason of each line in the buyer's language in the new optional `reasonLabel`, and the buyer's case page shows it with the description and the serial number.
+- 6823cea: A consumer's withdrawal for which no goods are expected is settled straight from _Authorized_, without being set to _Received_ (#3824). It holds in a workflow the shop changed: the settlement needs no edge from _Authorized_ to _Resolved_ for such a case, while a plain status change still follows the workflow. _Goods are coming back_ closes the way until the goods are received; a case that waits for goods, a complaint and an ordinary return are refused as before.
+
+  - The case page offers the settlement on _Authorized_ for such a case, so its list, its history and its e-mails never say _Received_.
+  - Goods received on an inbound shipment after the settlement are recorded, and the settled case keeps its status, instead of the receipt answering `409`.
+  - Replacing the workflow is no longer refused for such a case while its settlement is unfinished.
+  - The guide on consumer withdrawals leaves out the step, in English and Polish.
+
+- 0358cd9: The settlement form of a return shows what the settlement comes to before you settle (issue #3859).
+
+  - Above _Settle case_: the goods, the delivery and the surcharge given back, what is withheld, what lowers a debt or the amount to pay, and what is paid out, by the payment gateway or by hand. The server works it out by the settlement's own rules; before, the page did so itself, and only for an order owed on a credit limit.
+  - What is still missing is listed below the sum. No earlier sum stays while a new one is on its way or the form is refused, and nothing is settled then.
+  - The page sends the payout it showed with every refund that pays out money or lowers a debt, so a settlement whose figure has changed is refused with `RETURN_PAYOUT_MISMATCH`.
+  - New: `POST /api/v1/admin/returns/:id/settlement/preview`, under `returns:write`.
+
+- 566b963: A consumer's withdrawal settled with nothing paid out, because the order had no recorded payment (#3757), gets a refund deadline again when a payment opened before still takes the full total (#3887). It is listed under _Refunds due to consumers_ for the difference the order owes, with 14 days from the day the payment was received, and the goods rule applies on top. The list shows the amount still owed, the case says when the payment arrived, and the bell rings as for any refund. Recording on the order that the difference was returned (#3765) takes it off the list within an hour; a part recorded leaves the rest listed. A company's order and a case settled with a payout are unchanged. The payment is judged when `payments` reports it, through `paymentReadPort` (a new `degrades-without` dependency), and again every hour while a difference is owed, and for 60 days after the settlement or the difference's due date, so a payment whose report was lost, or a withdrawn return record, is still found. Migration: `return_cases.difference_owed` and `difference_due_at`.
+- 6052e83: The acknowledgement of a consumer's withdrawal does not give up when it cannot be sent (#905). The hourly `returns-housekeeping` pass tries it at every pass during the first day after the statement, then once a day, until it is sent or the customer's address is erased. The administrators are told once, after the fifth failure. A pass takes at most 200, the oldest first by the time they were received. An acknowledgement sent days late states when the statement was received, not when it is sent.
+
+  - **The case page shows the acknowledgement**: when it was sent, or, while it is not, how often it was tried, when last, why it failed, and whether the address was erased.
+  - **Send the confirmation again** (`returns:write`) tries it once through the same send as the hourly pass. It is the Command `return_case.withdrawal_acknowledgement.send`, whose audit entry records whether it went out and the answer by code, never the address.
+  - **When it cannot go out**, the case offers the text of the acknowledgement in the customer's language, to copy or print. It is the wording the e-mail comes with, not a version the shop edited.
+  - The bell entry _acknowledgement not sent_ points to the case, where the operator can send it again or take its text.
+  - One try at a time: two operators pressing at once, or a press and the hourly pass, send one message.
+  - Three nullable columns on `return_withdrawal_statements`: `acknowledgement_last_attempt_at`, `acknowledgement_last_failure` and `acknowledgement_claimed_until`.
+
+- dd308c9: The customer's page of a return says what is expected in total, and why a complaint left less of a product (issue #905).
+
+  - Under the lines, the delivery and the surcharge stands the total that is expected, the same amount as on the list.
+  - A line whose refund an earlier complaint lowered says what was paid, how much the complaint already settled, and its number. New: `earlierComplaints` of an item of `ReturnCaseDetail`, in the buyer's view only.
+
+- 705d295: Issue #905 (owner decision of 2026-12-29: the refund account number of an erased account is kept until 30 days after payout). When a customer's account is erased, the bank account number of a consumer's withdrawal stays where a transfer can still follow, and nowhere else. Everything else the erasure cleared still goes at once.
+
+  - The number stays when the withdrawal is not settled yet and its case is not marked as owing nothing (`return_cases.nothing_owed`), when its refund is one a person sends and is not marked as paid out, or when it was paid out less than 30 days ago. On every other case it goes at once, as before: the case ended without a refund, was settled another way, or nothing is owed. The confirmation's digest is always cleared.
+  - The hourly pass that clears account numbers finds a kept number by the case's state, also after the module was off, and clears it 30 days after the payout, closed or not, or as soon as the case ends with nothing to pay out or is marked as owing nothing. Money that arrives afterwards does not bring the number back.
+  - Nobody can add or change the number on the case of a customer who deleted their account. `PUT /api/v1/admin/returns/:id/refund-account` now always answers `409` with `details.code: 'customer_erased'` on such a case, even while money is still owed. Before, it took a number while money was owed. Its message says that the transfer can still be made and marked as paid out without a number. Clearing the number still works.
+  - A refund account number is recorded or changed only while a refund is owed or can still be owed, by the rule the erasure keeps a number by: an open withdrawal not marked as owing nothing, or a refund a person sends that is not marked as paid out. `PUT /api/v1/admin/returns/:id/refund-account` answers `409` with `details.code: 'no_refund_owed'` anywhere else; before, a closed case settled as a refund always took one. The admin's detail says which in `refundAccountWritable`, and the case's panel offers the number only then. Deleting the number still works.
+  - The kept-number notice on the case names the order's recipient as the name for the transfer, and says to ask the customer if the account belonged to somebody else.
+  - On such a case whose number is gone, _Take back the confirmation_ of a payout asks first and says that the number is no longer on the case, so the operator has to ask the customer for it.
+  - The case page says that the customer deleted their account and until when the number is kept (`refundAccount.keptAfterErasure` of the admin's detail). It does not offer to record or change the number.
+  - The audit entry of `return_case.erase_personal_data` counts the cases that kept a number (`refundAccountsKept`). It never holds the number.
+  - The erasure locks the account's cases and their refunds before it decides. A settlement, or a payout being confirmed or taken back, either finishes first or waits for the erasure.
+  - New: `GET /api/v1/admin/returns/customer-accounts/:customerAccountId/refund-accounts-kept` (`returns:read`), and a note in the dialog that deletes a customer (zone `customer.delete.choices`). The note is shown only when a refund is still owed to that customer, and asks the operator to tell the customer that its account number is kept until 30 days after the payout. When the note cannot be read, or the operator confirms before it is back, the dialog behaves as it does for the newsletter's question.
+  - `GET /api/v1/orders/:orderId/withdrawal` answers `nothingPaid: true` when no payment is recorded for the order, by the rule the settlement uses (issue #905). The storefront's withdrawal form then does not say that money comes back, and still takes an optional account number.
+
+  Numbers cleared before the upgrade do not come back.
+
+- 6052e83: When the hourly pass cannot clear a refund's bank account number 30 days after the case closed, the administrators who may read returns get a bell entry for the case, not only a line in the log (#905). They are told once per case; a pass that fails again tells nobody again. The time they were told is kept in a new nullable column, `return_cases.refund_account_clear_failure_notified_at`.
+- 8f93222: A consumer who withdraws from an order whose payment cannot be returned the way it came may give a bank account number and the consent to a refund by transfer (#905). Both are optional and never hold the withdrawal back: a number that is not valid is not kept, and the answer and the acknowledgement e-mail say so.
+
+  - **Operators** record, replace and delete both in the _Consumer withdrawal_ panel, for a customer who gives them by e-mail or telephone. Everybody who may read the case sees the number masked; the whole one needs `returns:write`, and each reading is in the audit log.
+  - **The number is deleted** 30 days after the case was closed and its refund was made, whichever is later (for a refund a person sends: after an operator confirmed the payout), by the hourly `returns-housekeeping` queue, and with the customer's personal data.
+  - **The e-mails of a withdrawal name the shop's contact** (`shopContact`): the customer service address, or the main one, and the telephone number of its settings.
+  - **The acknowledgement e-mail has a new variable**, `refundAccountRejected`. A shop that changed the text of `return_withdrawal_acknowledgement` adds it to say that a number was not kept.
+
+- 850941a: A consumer's withdrawal is refunded the way they paid, and waits only for goods that were sent (issue #905).
+
+  - A refund by another payment method than the order was paid with needs the consumer's consent, given in the shop or recorded by an operator with its date and source. Without it the settlement answers `422 RETURN_REFUND_METHOD_CONSENT_REQUIRED`; an id that names no payment method answers `422 RETURN_REFUND_METHOD_UNKNOWN`. The settlement form says what is missing and records the consent. When the order's own method cannot carry money back, the form says that choosing it means cash handed back in person. A settlement already started can be finished.
+  - The refund deadline waits for the goods unless nothing had left the shop: nobody had worked on the order and it had no shipment. Before, it did not wait on any order that was not completed yet, also when its parcel was on the way.
+  - _No goods are coming back_ on the case, with a reason, and _Goods are coming back_ correct it. New: `PUT /api/v1/admin/returns/:id/goods-not-expected`, `reimbursement.goodsStatement` of the admin's return detail, and the action `return_case.goods_not_expected.set` in the audit log.
+  - Two days before the deadline the bell asks once whether goods are coming back, while nobody has said and none are recorded as received.
+  - The customer sees on the page of the case that they have nothing to send back (`nothingToSendBack`), and the e-mail about its approval follows the same fact.
+  - The order's return context answers `notStartedByShop`.
+
+- 974f6fd: The admin shows by when a consumer who withdrew has to be refunded (issue #905): 14 days after the shop received the withdrawal.
+
+  - The case has a _Refund deadline_ card, and the returns list a _Refund due_ column, a filter and a sort. _Refunds due to consumers_ in the command palette opens the list on what needs attention.
+  - The refund may be withheld until the goods or the proof of sending arrive, so such a case waits and is not overdue. A case withdrawn before its order was completed does not wait: the goods may never have been sent. A refund that a person sends is due until its payout is confirmed.
+  - An operator can set an earlier date on which the withdrawal was received, and can take a case out of the deadline with a reason, which is kept.
+  - The admin bell tells whoever may view returns when such a refund is due soon and when its date has passed.
+  - Open returns filed before the upgrade get their deadline from the new hourly job `returns-housekeeping`, without a bell for what is late already.
+  - Anonymising a customer account now also clears the notes an operator wrote about a withdrawal, the evidence note of a consent included. Cases erased earlier lose that note in the migration.
+  - New: `PUT /api/v1/admin/returns/:id/withdrawal-received-at`, `PUT /api/v1/admin/returns/:id/reimbursement-exclusion`, the optional `reimbursement` of the admin's return detail and list row, and the list query `reimbursement`.
+
+- 2e3eea7: A refund that a person sends is confirmed on the return case once it is paid out (issue #905). Before, a refund by bank transfer was recorded as issued when the case was settled, and nothing said whether the money had gone out.
+
+  - A settled case shows _Refund payout_ with the amount to send, and _Mark as paid out_. The confirmation keeps its date and who made it, and may be taken back. The settlement state, the documents and the buyer's view do not change.
+  - A refund that a payment gateway made asks for nothing.
+  - Refunds settled before the upgrade ask for nothing either, except those recorded as `pending_manual`.
+  - New: `PUT /api/v1/admin/returns/:id/refund-payout`, the optional `refundPayout` of the admin's return detail, and the `details.code` values `no_payout_due` and `gateway_asked` of `RETURN_REFUND_STATEMENT_REFUSED`.
+  - **For a deployment that replaces `paymentRefundPort`:** the answer of `refund` may now carry `moneySent: true` beside `issued`. Set it when a gateway sent the money. Without it the case asks an operator to confirm the payout. A gateway's refund handler needs no change: the platform's `payments` sets it.
+
+- 39685e7: Times and names on the return case pages read in the shop's time zone and the operator's language.
+
+  - The admin returns list sends `timeZone` on every row. The _Submitted_ column shows its time in that zone and names the zone, as the refund deadline already did.
+  - On the return case page, "Sent to the customer on …", the last attempt to send the acknowledgement and the date until which a deleted customer's account number is kept are shown in the shop's time zone and name it, like the line that says when the withdrawal was received.
+  - The refund methods of the settlement form, the order's own method among them, are named in the operator's language. The method names are stored by locale (`pl-PL`), and the admin language (`pl`) did not match them, so every name was shown in English.
+  - The acknowledgement of a consumer's withdrawal has a new template variable, `goodsExpected`. The default wording says that the refund may wait for the goods only when goods are expected back, and leaves that sentence out for an order that was never shipped. A template the operator has edited does not change.
+
+  Issue #905.
+
+- ef03383: A consumer can withdraw from units a complaint was about (issue #905).
+
+  - Units whose complaint was settled by a replacement, a repair or a price reduction can be withdrawn from, and count towards the whole order, so delivery and the payment surcharge are given back with the last of them. Before, no unit of a live complaint could ever be withdrawn from.
+  - A price reduction already paid, in money or as store credit, is left out of the refund the settlement proposes: it is shared evenly over its units, and units without a reduction are taken first. The operator can change the amount up to the line's ceiling, as before (`maxRefundAmount` of the settlement form's lines).
+  - Units a complaint refunded in full are not offered again, and count as given back when the rest of the order is withdrawn from.
+  - The withdrawal form names the products in a complaint that is not settled yet and asks the customer to contact the shop. New in its availability: `underComplaintQty` and `refundedQty` of a line.
+  - Any other return, a company's too, counts units as before.
+
+- 6052e83: When a customer account is anonymised, the comment the consumer sent with the withdrawal function is deleted with their name and address (#905). It was kept as the case's first comment. The audit entry of `return_case.erase_personal_data` names it as `withdrawalComment`. Later replies, and the comment of a return filed through the returns form, stay.
+- 1ec84f0: The dates of a consumer's withdrawal say what they are counted from (issue #905).
+
+  - The page of the order, the withdrawal form and the e-mail about a cancelled withdrawal say that the last day counts from the day the shop completed the order, and that a customer who received the goods later has longer and may contact the shop. The 7 extra days stay as they are.
+  - While the shop's own longer return period runs, the form names its last day and no longer says that the 14 days have ended. New: `shopPeriodEndsAt` in the availability of the withdrawal.
+  - The admin sees the date of filing, of the approval, of the payout and the refund deadline of a case in the time zone the shop counts in, with the zone named. New: `timeZone` in the admin's return detail and in the rows of the returns list that have a deadline.
+  - The sentence about a withdrawal sent after the 14 days says that one sent on the next working day after a public holiday is to be accepted.
+  - `formatDateTime` of the admin kit takes an optional time zone and names it after the time.
+
+- 53de46f: **Breaking.** A shop's own text of _Return or complaint received_ (`return_submitted`) no longer reaches a return that is a consumer's withdrawal: a template of its own confirms it now. Copy what customers need to know there.
+
+  A consumer can withdraw from the contract (#905): `GET` and `POST /api/v1/orders/:orderId/withdrawal`, for the account that placed the order, from the moment it is placed until the period ends, also after the account became a company's. The confirmed statement is stored with the server's date and time beside the return case it opens. A repeated `submissionId` answers the first one; with other content it is refused. An account may confirm 10 times an hour, and an administrator signed in as the customer cannot confirm or cancel for them.
+
+  - **A new e-mail replaces another.** A return that is a consumer's withdrawal is now confirmed with _Withdrawal from the contract received_ (`return_withdrawal_acknowledgement`) instead of _Return or complaint received_ (`return_submitted`), also when it is filed with the returns form. It cannot be switched off. It goes to the account's address as well when the consumer stated another one.
+  - **A cancelled withdrawal has an e-mail** (`return_withdrawal_cancelled`), which says whether the customer or the shop cancelled it. It cannot be switched off either. The submission key of a cancelled withdrawal answers `409 RETURN_WITHDRAWAL_CANCELLED`, on `POST /api/v1/returns` too.
+  - **A new queue**, `returns-housekeeping`, runs every hour and sends the acknowledgements that did not go out.
+  - A withdrawal before the order is completed proposes the refund of the delivery and the payment surcharge.
+  - **Migration:** `return_withdrawal_statements` gets three nullable columns.
+  - `returns` now depends on `email`, which is always on.
+
+- 180a4cd: Whether an order was a consumer's is decided by what the order recorded when it was placed (#905). A personal account that gave a tax ID at checkout may withdraw too, and the _Consumer withdrawal_ panel shows the operator that tax ID. An order placed before that was recorded goes by its organization, as until now.
+- c237dff: No refund deadline while nothing was paid, and no receipt of goods that never left (issue #905).
+
+  - A consumer's withdrawal from an order with no recorded payment has no refund deadline: it is not on the overdue list and the bell does not ring. When money arrives, the deadline is back, still counted from the day of the withdrawal. Both lists and the customer's page of the case say that no payment was received, instead of an expected refund. New: `reimbursement.nothingOwed` of the admin's return detail and `nothingOwed` of `ReturnCaseSummary`.
+  - Both lists no longer show a refund where a settlement paid out nothing: they say that the amount to pay, or the debt on a credit limit, is lower. Where a part was given back, they show that part. New: `refundLowered` of `ReturnCaseSummary`.
+  - Setting such a case to _Received_ when no goods come back records no date of receipt and sends no status e-mail, and the customer goes on reading that there is nothing to send back.
+  - The settlement form of a complaint says when a full refund would give the whole order back without delivery and the surcharge (`chargesNotReturned`); the guide says how to give them back.
+
+- d95825c: After a withdrawal the storefront's page of the order says when the consumer withdrew, the status of the case and leads to it (issue #905). `GET /api/v1/orders/:orderId/withdrawal` answers the withdrawals the account sent for the order in `sent`.
+- e4a91f0: The storefront has the consumer's withdrawal from a contract (#905): a button on the page of the order, the link of the order confirmation e-mail, and `/withdraw` from the footer. The form, its summary and the receipt work without JavaScript. An account that moved to another organization still opens, answers and cancels the withdrawal it sent.
+
+  **A CMS page with the address `/withdraw` is no longer shown;** give it another one. **A URL redirect rule whose old address starts with `/withdraw` no longer redirects,** and the list of rules does not say so: give it another old address or delete it. A shop with its own storefront builds the function on `GET` and `POST /api/v1/orders/:orderId/withdrawal`: the e-mail's link leads to `/orders/<id>/withdraw`.
+
+- 6052e83: A consumer who confirms their withdrawal again with the same submission id, for example after losing the answer, gets their statement back even beyond the limit of 10 confirmations an hour (#905). A repetition sends no e-mail, so the limit has nothing to protect there. Only the signed-in account's own submission for the same order with the same content is let through; another account's id, another order or other content is counted as before, so the limit says nothing about anybody else's submissions.
+- 3728817: The consumer's withdrawal, from the shop's side (issue #905).
+
+  - The admin warns when private customers can order and no product is marked as returnable, because then nobody can withdraw from a contract in the shop: on the empty list of returns and on _Statuses_. New: `GET /api/v1/admin/returns/withdrawal-readiness`.
+  - The e-mail about an authorised return no longer asks for a parcel when the customer withdrew before the order was completed. New variables of that e-mail: `goodsExpected` and `goodsNotExpected`. A template you saved yourself keeps its text.
+  - After a customer's data was erased, an account number for the refund is recorded only while money is still owed to them.
+  - The storefront's footer keeps the link to withdraw from a contract while a private customer has an account, also when private registration is off. `GET /api/v1/storefront/settings/customer-registration` answers `personalAccountExists`.
+  - New ports: `catalogReturnableReadPort` and `personalOrganizationReadPort`.
+
+- 0612654: Three fixes to the consumer's withdrawal (issue #905).
+
+  - _Record inbound shipment_ asks for the tracking number in a dialog before anything is recorded. The number may be left out, and the dialog then says that the reimbursement deadline goes on waiting for the goods. One confirmation records one shipment.
+  - The customer's case read (`GET /api/v1/returns/:id`) and the answer of `POST /api/v1/returns/:id/cancel` carry the optional `customerCancellable`: whether the cancel route takes the case from the reader now, by its own rule.
+  - A consumer withdrawal is refunded to a credit-limit payment method only when the order was paid by a credit limit. Otherwise the settlement answers `422 RETURN_REFUND_METHOD_CREDIT_LIMIT_UNAVAILABLE`, whatever consent is on record, and the settlement form does not offer it. Company returns and complaints are unchanged.
+
+- 563a5a6: The settlement form of a return names, under the product, each earlier complaint that paid money back on the same order line, with the amount and a link, so the operator can lower the amount when the same unit comes back (issue #921). `settlementPrefillSchema` adds the optional `items[].earlierComplaints`. No amount changes by itself.
+- 7682b1b: A refund that a person sends counts as given back from the moment an operator marks it as paid out, on an invoice, a proforma and in the figures of the _refunded_ mark (issue #3819). For an order paid through a gateway it was counted nowhere; a bank transfer was counted from the settlement on, before the money went out. A refund settled before the platform recorded payouts counts as it did.
+
+  - `OrderReturnRefund` gains the optional `payout`: `due` or `paid_out`.
+  - `PaymentRecord` gains the optional `reportedOfPaidByHand`, given by `paymentReadPort.listByOrderId`: the part of `refundedAmount` that is the provider's report of a refund paid by hand. `refundedThroughPayments` and `refundsOutsidePayments` in the contracts count the same money once.
+
+- 0202451: An order bought on a credit limit, returned in part before its VAT invoice and then paid, is invoiced with what the customer paid (issue #3764). The invoice stated the full total as paid. The figures of the _refunded_ mark count the same way.
+
+  - `OrderReturnRefund` gains the optional `creditDebtLowered`: the part of `amount` that lowered a debt on a credit limit. A sum of the refunds of your own must leave it out; `amountGivenBack` in the contracts gives the rest.
+  - On a return whose settlement was started and not finished, focus moves to the form with _Settle again with other choices_, and back to the started settlement with _Back to the started settlement_.
+
+- 7859271: An order whose returns lowered the amount to pay (issue #3765):
+
+  - An operator records on the order that the difference a customer paid above the lowered amount was returned: `POST /api/v1/admin/orders/:id/overpayment-returns` with `amount` and `returnedOn`, and `DELETE …/overpayment-returns/:returnId` to withdraw the record (`orders:write`). It lowers what is owed, and an invoice and the figures of the _refunded_ mark count it once. `OrderAmountDue` gains `overpaymentReturned` and `overpaymentReturns` for the admin; a refusal is `409 ORDER_OVERPAYMENT_RETURN_REFUSED`. The return's page only says that a difference is owed and links to the order: `owedAfterPayment` of a return is `true` in place of the amounts.
+  - Once a return of the order was settled as paid for (`payment_received`), a later one cannot be settled with `amount_due_lowered`: `409 RETURN_PAYMENT_STATED_RECEIVED`. The settlement read answers `paymentStatedReceivedBy`.
+  - A refund of a later return that a person sends is no longer taken for a part of what the gateway gave back.
+  - Money a payment provider reported in an amount other than the one due is kept in a list, `providerDetails.settlementMismatches` (the last twenty), and shown when an order is marked as paid and when its return is settled. `providerDetails.settlementMismatch` stays the latest one. The order's reads for the admin and the settlement read gain `unmatchedPayments`.
+  - The organization that pays for the order sees the lowered amount on the order, and the cancellation e-mail gets the variable `order.amountDue`. A text you saved yourself does not show it until you add it.
+  - The panel shows the amount to pay only until the order is paid.
+
+- 9f6ddef: A return refunds the discount of the line that comes back (issue #3406). A line paid in full is refunded in full, a free one refunds nothing, and a coupon on the whole order counts on each line in proportion to the units returned. Example: 3 x 312.34 net free and 1 x 9.53 net paid, both at 23 %. Returning the paid item refunds 11.72, and returning a free one 0.00. It was 0.12 and up to 11.61.
+
+  The refund, the corrective invoice and a proforma issued after the return now agree, with several VAT rates and with the VAT of the delivery and the payment surcharge. So does the first invoice of an order with a refused parcel. Where only the delivery and the payment surcharge are left at a VAT rate, that rate's VAT is counted from the gross: 5.27 at 23 % is 4.28 net and 0.99 VAT. An integration has to take a rate's VAT from `vatSummary` and not work it out from the net.
+
+  An amount withheld on a return is now placed on the proforma beside the delivery and the surcharge of its VAT rate. The total could be 0.01 off.
+
+  A free line that comes back refunds 0.00, and a proforma issued afterwards stays at what was paid. It could be 0.01 more.
+
+  An order placed before the upgrade is refunded as before: its record does not say which products a discount came from.
+
+  `OrderReturnContextLine` gains the optional `discountAmount`, what the discount took off the line, gross. An overlay that builds this context and does not set it keeps the old split by value. `OrderReturnedQuantity` gains the optional `refund`, the default refund of the line; without it a proforma after a return can be 0.01 more than the money kept.
+
+- 0798444: **Breaking.** A return of an order with no recorded payment (_awaiting payment_ or _failed_) is no longer paid out without asking (issue #3757). `POST /api/v1/admin/returns/:id/settlement` refuses its settlement as a refund or a credit with `422 RETURN_PAYMENT_NOT_RECORDED` until the request says `paymentNotRecorded`:
+
+  - `amount_due_lowered` (a refund only): nothing is paid out, and what the customer has to pay for the order goes down by the amount settled. It is refused with damages withheld (`422 RETURN_DAMAGES_WITHOUT_PAYOUT`), and when the order has been paid since (`409 RETURN_PAYMENT_RECORDED`).
+  - `payment_received`: the money did arrive, so it is refunded or credited as before. The order is not marked as paid by it. Ignored on an order whose payment is recorded.
+
+  The settlement read answers `paymentNotRecorded: true` for such an order, and the return's page in the panel offers the choice. An order on a credit limit, a paid order and cases settled before are not affected.
+
+  - An order carries `amountDue` (`lowered`, `due`, and for the admin `overpaid`, when a payment still took the full total), a return `amountDueLowered` and, for the admin, `owedAfterPayment`. `OrderReturnRefund` gains `amountDueLowered`, and `OrderReturnContext` gains the optional `paymentRecorded`.
+  - `orders` publishes `orderAmountDueReadPort`, and `orderPaymentStatusLockPort` in `@endora-commerce/mod-orders/ports`.
+  - An invoice and the figures of the _refunded_ mark count such a return as less received, never as a refund. A sum of `OrderReturnRefund.amount` of your own must leave out the rows with `amountDueLowered`; `totalLessLowered` in the contracts gives what an order marked as paid received.
+  - A payment reported for the lowered amount is applied, and the payment then holds that amount. A report of the first amount is still applied. Any other amount is a mismatch, whose `expectedAmount` is the lowered one.
+  - A started settlement that pays nothing out can be replaced by other choices, because no money has moved.
+  - A new payment of such an order is refused with `409 PAYMENT_AMOUNT_LOWERED`, because it would take the full total.
+  - The settlement e-mails get the variable `amountDueLowered`. A text you saved yourself does not show it until you add it.
+
+### Patch Changes
+
+- 087363d: The storefront stops waiting for the backend after 10 seconds on the cart page, its upsells and the list of the organization's carts, on product comparisons, on returns made without an account, and when a file attached to a return is opened; 30 seconds for the PDF of a comparison. The buyer then gets the page's usual error with a retry instead of a page that keeps loading. Changes the buyer makes have no limit. A storefront of your own takes over `lib/api/time-limit.ts`, `read-timeout.ts`, `cart.ts`, `comparisons.ts`, `returns.ts` and `returns-guest.ts`.
+- 5ca35c2: The list of new-case recipients is read by `emailRecipientListOf` of `@endora-commerce/contracts`. Nothing changes for shops.
+- 9c431a8: The server and the worker can start at the same moment also when a predefined CMS block or the default return statuses and reasons are missing: the later one waits for the first and finds them written, where it could stop or write them twice. When both store the default channel's invoice numbering pattern, the later one no longer warns that it could not.
+- 40c6236: Links to the shop follow the platform's one rule for its address. A _Storefront URL_ that is not a usable `http(s)` address no longer makes a broken link in quote requests, review requests and product feeds: `STOREFRONT_BASE_URL` is used, and the log names the channel.
+- d1d97bb: The e-mails to a customer about their return or complaint, and the shop's e-mail about a new one, have a button to the case instead of its address in the text. The plain text part still gives the address. A text you saved yourself is not changed.
+- 20afdcc: The guest routes use the platform's `runAsAnonymous` (#3397). Nothing changes for guests.
+- `unfinishedSettlementReadPort` no longer has `timeZoneFor`: the day an invoice that waited for a return was due is read in the time zone its other days are read in. No release carried the method.
+- f0dc4a9: Keyboard focus is no longer lost when the page redraws late (issue #3498). After a return was rejected, a customer deleted, or a former spelling of a category's URL key switched off or on again, the page looked for its next control one moment after it had read the record again. When the page had not been drawn by then, focus fell to the start of the page. It now moves once the control is there.
+- 9af5841: The e-mails about an issued document are no longer lost when the backend restarts or the mail server does not answer for a moment (issue #3513).
+
+  - `invoices`: the e-mail about an invoice issued automatically, an invoice whose number the accounting system assigned, and a correction leaves from the new queue `invoices.issued.email`. A failed sending is tried up to five times; whoever was already told is left out, except when the process stops right after the mail server took the message. A process that stops between storing the document and queuing its e-mail sends none; for an invoice numbered by the accounting system, the system's repeated report of the number then sends it, within seven days of the invoice's creation. `invoices.email.send_on_issue` is read when the job runs. Without a queue connection the e-mail is sent at once, as before.
+  - `returns`: the debit note's e-mail is a job of `returns-notifications`, which decides at each attempt whether the buyer may open the return. Without a queue connection, or while `invoices` is off when the job runs, the e-mail is not sent and the log says so.
+  - `debitNotePort.emailForReturn` is asked from that job. It answers once the e-mail is sent and fails when the sending is worth another attempt; in a replaced port, let the mail server's error through.
+
+- c60837b: A complaint or return sent again after the storefront did not get the answer is no longer filed twice, and its files are no longer refused. The storefront's form keeps its submission key while it comes back with the customer's answers, so the API answers the case filed the first time, and the page says so. A storefront of your own that calls `POST /api/v1/returns` or `POST /api/v1/returns/guest/cases` should do the same: send the same `submissionKey` until the case is filed (#3547).
+- 474bb84: Shorter admin field hints: every English `…Hint` text is now at most 80 characters, and its Polish counterpart is shortened to match. The keys and their interpolation placeholders are unchanged; the longer explanations remain on the modules' documentation pages (#3583).
+- 4093a7f: In a time zone west of Greenwich whose clock changes at midnight, such as America/Santiago, the date an operator enters for a withdrawal received outside the shop begins with that day also on the day of the change. It began one hour early, in the day before. Other time zones, Europe/Warsaw among them, were not affected (#3802).
+- ec76090: The guide on consumer withdrawals says what the order button of a private customer reads and how to change its wording (issue #3803).
+- da8aa8d: The amount, percentage and rate fields of the admin take a comma and a dot as the decimal sign in every browser (#3817). They were the browser's own number field, which drops the sign the browser's language does not use, so `150,50` became `15050`. Text that is not a number, or has too many decimal places, is refused at the field.
+
+  `@endora-commerce/admin-kit/ui` gains `DecimalInput`, the field to use for an amount in a module's screen, and `focusInvalidDecimal` for a screen that saves without the browser's form validation. The controls `platform.number` and `platform.decimal`, a number in a custom field, a number setting and a product attribute of the type _number_ or _price_ use it.
+
+- 04c84fe: A settled return leaves its order open, and nothing said that the order still had to be cancelled (#3864). While everything on the order was given back, no goods are known to have been sent and the order is neither completed nor closed, the case page now says so, with a link to the order. The order page lists the order's returns and complaints in its sidebar, each with its status and a link. Nothing is cancelled automatically.
+- c972972: On a phone, each card of the returns list and of the orders list has one check box, named after its case or order. The box that selects the whole page stands once above the cards instead of on every card (#3869). Both lists use the admin kit's `selectionColumn` and `SelectionBar`; the texts `list.selection.selectAll` and `list.selection.selectRow` of `returns` and `orders`, and `returns.bulk.selected` and `orders.bulk.selected`, are gone.
+- 930e959: A module's check of a setting refuses in the language of the panel (#3869). Until now a refusal under `VALIDATION_FAILED`, such as the one for the address of the privacy policy, the sender's legal name or a time zone, was answered in English. `localizableError` of `@endora-commerce/platform/http` marks an `HttpError` with a sentence of the module's own bundle, and the error envelope answers `message` in the response language. The refusal of a setting whose module is switched off is answered the same way. The status, the code and `details` stay as they were; a refusal without the mark, also one of a module outside this repository, is answered as before.
+- 88be8e6: A value a path cannot name answers `400` or `404`, never `500` (issue #3870).
+
+  - `404`: an id that is not a UUID on a product's channel settings and values, a category's page content and an organization's credit limit and two-factor policy. A credit limit for an organization that does not exist answers the same. The two-factor policy of such an organization is no longer stored: it answers `404`, where it answered `200`.
+  - `400`: a language or currency code of another form than `en`, `en-GB` or `EUR` (`PUT`), and a display-mode override for a scope other than `organization`, `category` or `product`.
+  - An id that is not a UUID when coupons are switched on or off together changes none and answers `updated: 0`, as an unknown promotion does.
+  - Answers to a form whose id is not a UUID are refused with `409 FORM_NOT_ACCEPTING`, as for an unknown form, instead of `400`.
+  - The refund account of a return that does not exist answers `404` whatever number is sent.
+
+- 3e7d693: The panel writes every amount, count and rate in its own language: `PLN 1,234.56` in English, `1234,56 zł` in Polish, on the quote request screens too. It used to follow the currency, the browser or the screen. A tax rate shows no trailing zero and keeps its decimals (`23%`, `5.5%`). Fields, exports and the API are unchanged (#3882).
+
+  The history of a quote request writes each price with its currency (`PLN 110.00 → PLN 105.00`), and the difference from the reference price reads `−16.67%`. In the `core` bundle, `rfq.detail.history.change.line_agreed_unit_price` and `rfq.detail.history.change.line_proposed_unit_price` no longer have the `{currency}` placeholder: `{before}` and `{after}` carry it. An override that still has `{currency}` keeps working; there it is empty. `rfq.detail.history.money` is no longer used and is gone.
+
+- 072dedb: A return or a complaint of an order with no recorded payment no longer names an expected refund. The buyer's list and case page and the admin's list say that no payment was received, as they do for a consumer's withdrawal, until the case is settled (issue #3889).
+- 431249d: The consumer withdrawal panel of an open case says when a withdrawal was sent after the statutory 14 days, and whether the shop's own return period was still running (#905).
+- 669fa55: Corrections to the consumer's withdrawal, found by walking it as a buyer and as the shop (issue #905).
+
+  - The order confirmation offers _Withdraw from contract here_ only when the order has a product that can be returned.
+  - The acknowledgement of a withdrawal no longer says that the page of the case tells how to send the goods back. It does not. A template you saved yourself keeps its text.
+  - `notIncludedItems` is listed among the variables of that e-mail.
+  - Returns in the notification bell are hidden while the returns module is off. Entries written before this version stay.
+  - _Refund due_ is shown on a phone too, in the list of returns.
+  - The list of debit notes names the return without a link while the returns module is off.
+
+- 5575762: A customer can return, complain about or withdraw from up to 1,000 lines of one order in a single case (#943). An order converted from a large quote can hold that many lines, and `POST /api/v1/returns` and `POST /api/v1/orders/:orderId/withdrawal` refused more than 200 of them. A photo can be tied to any of those lines. A complaint without a platform order, from a customer or a guest, still takes at most 200 lines.
+- c25addc: **Breaking.** The delivery and the payment surcharge of a new order take the VAT rate of its goods (issue #904). Their prices do not change: they are gross, and the VAT is taken out of them. When the goods have several rates, each price is split in proportion to the net value of the goods at each rate. Goods sold without VAT are delivered without VAT. A promotion that makes the delivery free or cheaper now lowers the delivery itself, so there is no VAT on it.
+
+  An order placed before the upgrade keeps both without VAT, on its pages and on every invoice, correction and return, whenever they are issued.
+
+  What changes in the data:
+
+  - `taxTotal` is the order's whole VAT. It used to leave out the delivery and the surcharge, because they carried none.
+  - `deliveryTotal` is what the buyer pays for the delivery, and `discountTotal` what was taken off the goods. A delivery discount used to be in `discountTotal`.
+  - **Add up the net rows or the gross rows, never a mix.** `subtotal + taxTotal + deliveryTotal + paymentSurcharge - discountTotal` no longer makes `total`. `subtotal + deliveryNet + paymentSurchargeNet + taxTotal - discountTotal` does, and so does `subtotalGross + deliveryTotal + paymentSurcharge - discountTotal`.
+  - Every order reply and both total previews carry `subtotalGross`, `deliveryNet`, `paymentSurchargeNet` and `vatRows`, the VAT per rate, so that a client computes none of them. `vatRows` is `null` on an order whose lines do not reproduce its VAT, one placed before 0.108.0.
+  - **The orders CSV export** follows the same meaning: `tax_total` holds the VAT of the delivery and the surcharge, `delivery_total` is what was charged and `discount_total` is without the delivery discount. Adding `subtotal`, `tax_total` and `delivery_total` counts the VAT of the charges twice. The new last column `vat_method` says which rule a row follows: `per_rate_charges` for this one.
+  - `appliedPromotions[].amount` still holds what each promotion took off, a free delivery included, so these amounts no longer add up to `discountTotal`.
+  - When the products are free, or cost too little to take a rounding difference, a charge can be lowered by it. The previews and the order carry the lowered amount.
+  - `chargeLines` holds the split of both charges as the order stored it, and `orders.vat_method` is `per_rate_charges`.
+  - An invoice, a proforma or a correction can hold several lines of the kind `delivery` or `payment_surcharge`, one per rate. Every line of a correction now records its `lineKind`; its goods, price reduction and discount lines used to carry `null`.
+  - `OrderRecord.vatMethod` is new and optional.
+  - `OrderReturnContext.chargeLines` is new and required: an overlay that builds this context must set it. `null` says the charges carry no VAT. `OrderReturnContext.vatMethod` stays `per_rate` for the new orders.
+
+  The checkout, the order pages and the confirmation e-mail show net rows to a buyer who sees net prices and gross rows to one who sees gross prices only, with the VAT per rate. The administration panel shows net rows. `OrderTotalsLabels` gains `subtotalGross`, `taxIncluded`, `net` and `gross`, with their `emailComponents.orderTotals.*` keys, and the `core` keys `orderCreate.summary.delivery`, `.discount`, `.paymentSurcharge`, `.subtotal`, `.tax` and `.total` are removed: the screen uses the `orderDetail.totals.*` keys.
+
+- 6a1e40f: The module declares that it keeps customers' personal data while it is switched off, so the switch-off confirmation on **Platform → Modules** says that the data of customers who delete their account stays until the module is switched on again. Its guide now points to the one statement of that rule, _Personal data in a switched-off module_ in the _Module lifecycle_ guide.
+- 5bce53e: On the return's page, the focus reliably moves to the message when a statement about a refund is refused, and to the deduction field that has to be filled in. On a slow machine it could stay on the page itself.
+- 4319803: The case page of a return in the administration panel offers only what the case's status and the operator's role allow. _Authorize_ and _Reject_ follow the configured status graph, as _Move to …_ already did, so a settled case is no longer offered a rejection the API refuses. Without `returns:write` the page is read-only: no action, settlement form, shipment, comment or consent control. The order is a link only with `orders:read`, and the corrective invoice only with `invoices:read` while the invoices module is on.
+- f49db39: The e-mails about an accepted or declined complaint call it a complaint, in English and Polish; they called it a return. The subject of the accepted e-mail gives the RMA number once ("Your complaint RMA-62 was approved"), where it said "RMA RMA-62". The templates `return_authorized` and `return_rejected` take two new variables, `isReturn` and `isComplaint` ("yes" or empty). A text an operator saved for these e-mails is not changed: add the variables to it to tell the two apart.
+- 31425fe: The e-mails to a guest about a complaint have a button to the complaint form or to the page of the case, in English and Polish; the address was plain text, which some mail programs do not turn into a link. The plain text part keeps the bare address. The template `return_guest_verification` takes a new variable, `accountSignInUrl`, the sign-in page when the address belongs to a customer account and empty otherwise. A text an operator saved for these e-mails is not changed: add a button to it with `{{var trackingUrl}}`, or `{{var verifyUrl}}` in the verification, as its address.
+- feff0b4: The case page of a return in the administration panel no longer offers a second way to reject or settle a case. _Move to Rejected_ stood beside _Reject_ and rejected without the reason _Reject_ asks for. _Move to Resolved_ stood beside the settlement form and closed a received case with no refund, no correction and no message to the customer, after which it could not be settled. Both buttons are gone; a status with no settlement form keeps its _Move to Resolved_. The API is unchanged.
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [a7a9bd6]
+- Updated dependencies [6aebc20]
+- Updated dependencies [64e5241]
+- Updated dependencies [144eadd]
+- Updated dependencies [288ff0b]
+- Updated dependencies [d8b2d73]
+- Updated dependencies [611d440]
+- Updated dependencies [dfb73a8]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [bf8f9f4]
+- Updated dependencies [5beb1b7]
+- Updated dependencies [16ce667]
+- Updated dependencies [16ce667]
+- Updated dependencies [ec5cb3b]
+- Updated dependencies [1a235b2]
+- Updated dependencies [8b66036]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [33cb9fd]
+- Updated dependencies [acce14b]
+- Updated dependencies [6231a3e]
+- Updated dependencies [4b0fc24]
+- Updated dependencies [d6d518d]
+- Updated dependencies [f93e636]
+- Updated dependencies [4263807]
+- Updated dependencies [d8eb5d2]
+- Updated dependencies [869a9c4]
+- Updated dependencies [c73778c]
+- Updated dependencies [80431b0]
+- Updated dependencies [6595548]
+- Updated dependencies [61a0340]
+- Updated dependencies [5a03445]
+- Updated dependencies [d7c3468]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [e3f494c]
+- Updated dependencies [c7fbaf3]
+- Updated dependencies [c55ccd8]
+- Updated dependencies [6d038b3]
+- Updated dependencies [9115b56]
+- Updated dependencies [901c115]
+- Updated dependencies [a5afebc]
+- Updated dependencies [560a377]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [7cb6474]
+- Updated dependencies [19515e3]
+- Updated dependencies [a36bea7]
+- Updated dependencies [55f63ea]
+- Updated dependencies [2d89efd]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [facefdb]
+- Updated dependencies [e14e252]
+- Updated dependencies [b1a95f1]
+- Updated dependencies [57753f7]
+- Updated dependencies [1d799cc]
+- Updated dependencies [0561938]
+- Updated dependencies [d9ae791]
+- Updated dependencies [afb6d87]
+- Updated dependencies [69618e9]
+- Updated dependencies [a786e58]
+- Updated dependencies [b506a8e]
+- Updated dependencies [7ca0b99]
+- Updated dependencies [03d26a4]
+- Updated dependencies [384e954]
+- Updated dependencies [b7ef386]
+- Updated dependencies [b7ef386]
+- Updated dependencies [4b8e9e2]
+- Updated dependencies [6c75fd3]
+- Updated dependencies [185593d]
+- Updated dependencies [88c9803]
+- Updated dependencies [73880cd]
+- Updated dependencies [73880cd]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [5ca35c2]
+- Updated dependencies [b437d46]
+- Updated dependencies [31be10b]
+- Updated dependencies [ca6dc79]
+- Updated dependencies [9559883]
+- Updated dependencies [f7d0588]
+- Updated dependencies [f7b5faf]
+- Updated dependencies [cc92d64]
+- Updated dependencies [4a45acc]
+- Updated dependencies [50661cf]
+- Updated dependencies [36b6296]
+- Updated dependencies [a58ab17]
+- Updated dependencies [40c6236]
+- Updated dependencies [40c6236]
+- Updated dependencies [6956eb4]
+- Updated dependencies [ed24460]
+- Updated dependencies [5a83c48]
+- Updated dependencies [79e93a5]
+- Updated dependencies [68482aa]
+- Updated dependencies [e8b4e1c]
+- Updated dependencies [82b1746]
+- Updated dependencies [3a09150]
+- Updated dependencies [26ac744]
+- Updated dependencies [26ac744]
+- Updated dependencies [fb771c8]
+- Updated dependencies
+- Updated dependencies [93983c2]
+- Updated dependencies [93983c2]
+- Updated dependencies [5c59e90]
+- Updated dependencies [2515c60]
+- Updated dependencies [485b5cb]
+- Updated dependencies [3fbd7d0]
+- Updated dependencies [5dc86af]
+- Updated dependencies [3bd8666]
+- Updated dependencies [57bfb3d]
+- Updated dependencies [a4b5bfe]
+- Updated dependencies [cbf8f61]
+- Updated dependencies [b804746]
+- Updated dependencies [02ea9ae]
+- Updated dependencies [65a48a9]
+- Updated dependencies [179b5a8]
+- Updated dependencies [179b5a8]
+- Updated dependencies [dff033e]
+- Updated dependencies [fe6ec4d]
+- Updated dependencies [bae5e94]
+- Updated dependencies [1026cbb]
+- Updated dependencies [c9c67e8]
+- Updated dependencies [45d71ee]
+- Updated dependencies [8de0da1]
+- Updated dependencies [45d71ee]
+- Updated dependencies [22b0faa]
+- Updated dependencies [880bfd9]
+- Updated dependencies
+- Updated dependencies [df57155]
+- Updated dependencies [eb771b2]
+- Updated dependencies [f30aa02]
+- Updated dependencies [fc367e3]
+- Updated dependencies [c3ee7fe]
+- Updated dependencies [20afdcc]
+- Updated dependencies [8793642]
+- Updated dependencies [c5385c8]
+- Updated dependencies [6e2b3f5]
+- Updated dependencies [fce937b]
+- Updated dependencies
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [8440cff]
+- Updated dependencies [69274a5]
+- Updated dependencies [d6360a5]
+- Updated dependencies [5761c03]
+- Updated dependencies [cce7e16]
+- Updated dependencies [cce7e16]
+- Updated dependencies [74aee09]
+- Updated dependencies [74aee09]
+- Updated dependencies [38637b4]
+- Updated dependencies [1cd3bc8]
+- Updated dependencies [0f01448]
+- Updated dependencies [a3e3b4d]
+- Updated dependencies [442f3fd]
+- Updated dependencies [ae21e58]
+- Updated dependencies [da2268d]
+- Updated dependencies [9af5841]
+- Updated dependencies [1db1070]
+- Updated dependencies [4196b7b]
+- Updated dependencies [00f2d65]
+- Updated dependencies [c3f2714]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [8ec73a1]
+- Updated dependencies [3daab38]
+- Updated dependencies [adde73b]
+- Updated dependencies [711c615]
+- Updated dependencies [8e092e1]
+- Updated dependencies [f929574]
+- Updated dependencies [7057cfc]
+- Updated dependencies [474bb84]
+- Updated dependencies [1db4c9b]
+- Updated dependencies [32ea4ec]
+- Updated dependencies [86a2863]
+- Updated dependencies [e10b09b]
+- Updated dependencies [493b646]
+- Updated dependencies [167c9e6]
+- Updated dependencies [167c9e6]
+- Updated dependencies [d243d97]
+- Updated dependencies [d243d97]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [f9916d1]
+- Updated dependencies [88e2273]
+- Updated dependencies [d9337f5]
+- Updated dependencies [4214455]
+- Updated dependencies [4214455]
+- Updated dependencies [ffa8a0d]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [ee1c9ae]
+- Updated dependencies [edb08ac]
+- Updated dependencies [08626f9]
+- Updated dependencies [08626f9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [82e26a9]
+- Updated dependencies [995642e]
+- Updated dependencies [995642e]
+- Updated dependencies [b756dc9]
+- Updated dependencies [b756dc9]
+- Updated dependencies [fa139d3]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [cb5fa7f]
+- Updated dependencies [2c680f0]
+- Updated dependencies [0941166]
+- Updated dependencies [f430163]
+- Updated dependencies [b51913d]
+- Updated dependencies [b51913d]
+- Updated dependencies [0316daf]
+- Updated dependencies [f2a8165]
+- Updated dependencies [f2a8165]
+- Updated dependencies [901a4bf]
+- Updated dependencies [d8246b9]
+- Updated dependencies [c0e7d38]
+- Updated dependencies [c5e5d64]
+- Updated dependencies [5e0ca61]
+- Updated dependencies [03417c4]
+- Updated dependencies [82afc7d]
+- Updated dependencies [25bd7b2]
+- Updated dependencies [ef69b26]
+- Updated dependencies [7fa14f1]
+- Updated dependencies [b543368]
+- Updated dependencies [7a8df9d]
+- Updated dependencies [d3ee019]
+- Updated dependencies [4fcbe37]
+- Updated dependencies [9269990]
+- Updated dependencies [146e19c]
+- Updated dependencies [0823a44]
+- Updated dependencies [ee15f0a]
+- Updated dependencies [8ed48ca]
+- Updated dependencies [e6d03c4]
+- Updated dependencies [1f37cb9]
+- Updated dependencies [da8aa8d]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [601e63a]
+- Updated dependencies [6823cea]
+- Updated dependencies [5a7e023]
+- Updated dependencies [470fd2f]
+- Updated dependencies [e74cc7f]
+- Updated dependencies [509d4d5]
+- Updated dependencies [78b63f2]
+- Updated dependencies [f8c2122]
+- Updated dependencies [0a6235e]
+- Updated dependencies [0a6235e]
+- Updated dependencies [79a5373]
+- Updated dependencies [79a5373]
+- Updated dependencies [abc224b]
+- Updated dependencies [abc224b]
+- Updated dependencies [d2fc964]
+- Updated dependencies [224d6c3]
+- Updated dependencies [69e57c0]
+- Updated dependencies [0358cd9]
+- Updated dependencies [0358cd9]
+- Updated dependencies [04c84fe]
+- Updated dependencies [c972972]
+- Updated dependencies [7c930a2]
+- Updated dependencies [930e959]
+- Updated dependencies [88be8e6]
+- Updated dependencies [b8adcac]
+- Updated dependencies [3e7d693]
+- Updated dependencies [3e7d693]
+- Updated dependencies [fc43ef6]
+- Updated dependencies [0df88b9]
+- Updated dependencies [0df88b9]
+- Updated dependencies [566b963]
+- Updated dependencies [072dedb]
+- Updated dependencies [072dedb]
+- Updated dependencies [9b3460e]
+- Updated dependencies [a339cef]
+- Updated dependencies [d364b82]
+- Updated dependencies [cde2115]
+- Updated dependencies [dd161dd]
+- Updated dependencies [c73fc55]
+- Updated dependencies [9275328]
+- Updated dependencies [9275328]
+- Updated dependencies [300377d]
+- Updated dependencies [584cd38]
+- Updated dependencies [b65617f]
+- Updated dependencies [aa4820c]
+- Updated dependencies [9031b0e]
+- Updated dependencies [2fae849]
+- Updated dependencies [2b235ff]
+- Updated dependencies [7069578]
+- Updated dependencies [7069578]
+- Updated dependencies [e72f6ed]
+- Updated dependencies [f4d4643]
+- Updated dependencies [59253be]
+- Updated dependencies [ef8991f]
+- Updated dependencies [6052e83]
+- Updated dependencies [dd308c9]
+- Updated dependencies [705d295]
+- Updated dependencies [8f93222]
+- Updated dependencies [850941a]
+- Updated dependencies [974f6fd]
+- Updated dependencies [2e3eea7]
+- Updated dependencies [850941a]
+- Updated dependencies [39685e7]
+- Updated dependencies [ef03383]
+- Updated dependencies [1ec84f0]
+- Updated dependencies [53de46f]
+- Updated dependencies [180a4cd]
+- Updated dependencies [180a4cd]
+- Updated dependencies [c237dff]
+- Updated dependencies [d95825c]
+- Updated dependencies [e4a91f0]
+- Updated dependencies [3728817]
+- Updated dependencies [0612654]
+- Updated dependencies [563a5a6]
+- Updated dependencies [5575762]
+- Updated dependencies [5a41cdd]
+- Updated dependencies [bfbcb1f]
+- Updated dependencies [94684fb]
+- Updated dependencies [6356ab7]
+- Updated dependencies [760094a]
+- Updated dependencies [8120aea]
+- Updated dependencies [343da23]
+- Updated dependencies [fe32fc9]
+- Updated dependencies [c25addc]
+- Updated dependencies [f98209f]
+- Updated dependencies [b5bf885]
+- Updated dependencies [c7bf6fa]
+- Updated dependencies [1ac6ec7]
+- Updated dependencies [2c5e076]
+- Updated dependencies [2c5e076]
+- Updated dependencies [f6be176]
+- Updated dependencies [f6be176]
+- Updated dependencies [6e0a100]
+- Updated dependencies [6e0a100]
+- Updated dependencies [7682b1b]
+- Updated dependencies [70590d2]
+- Updated dependencies [fbe8f7e]
+- Updated dependencies [5884d47]
+- Updated dependencies [0202451]
+- Updated dependencies [8b10357]
+- Updated dependencies [c99c368]
+- Updated dependencies [7859271]
+- Updated dependencies [e8f2069]
+- Updated dependencies [966adf5]
+- Updated dependencies [a3e2976]
+- Updated dependencies [387b3e5]
+- Updated dependencies [b6755ca]
+- Updated dependencies [aaabbde]
+- Updated dependencies [37669bb]
+- Updated dependencies [8e6737d]
+- Updated dependencies [bae1050]
+- Updated dependencies [1eebf22]
+- Updated dependencies [1eebf22]
+- Updated dependencies [ecf1624]
+- Updated dependencies [f166b11]
+- Updated dependencies [a6ba23e]
+- Updated dependencies [6c4ce1d]
+- Updated dependencies [b007882]
+- Updated dependencies [2cfd4ee]
+- Updated dependencies [db5257d]
+- Updated dependencies [db53a97]
+- Updated dependencies [f9808e0]
+- Updated dependencies [9f6ddef]
+- Updated dependencies [dd8467c]
+- Updated dependencies [5dcdbf8]
+- Updated dependencies [2867b5c]
+- Updated dependencies [48b15cd]
+- Updated dependencies [007c233]
+- Updated dependencies [a948973]
+- Updated dependencies [b617ea2]
+- Updated dependencies [b29438e]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [38a4e8b]
+- Updated dependencies [71d789a]
+- Updated dependencies [0798444]
+- Updated dependencies [d427a17]
+  - @endora-commerce/admin-kit@0.118.0
+  - @endora-commerce/contracts@0.118.0
+  - @endora-commerce/platform@0.118.0
+  - @endora-commerce/mod-orders@0.118.0
+  - @endora-commerce/email-components@0.118.0
+
 ## 0.117.0
 
 ### Minor Changes

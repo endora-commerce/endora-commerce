@@ -3,6 +3,7 @@ import {
   ERROR_CODES,
   SALES_CHANNEL_AUDIT_ACTIONS,
   type ChannelMemberEntityType,
+  isUuidShape,
 } from '@endora-commerce/contracts';
 import { HttpError } from '../../http/error-envelope.js';
 import type { AuditPort } from '../ports/audit.js';
@@ -1146,8 +1147,13 @@ export class SalesChannelMembershipService {
     const boundSomewhere = new Set(rows.map((row) => row[bridge.entityIdColumn]!));
     const boundHere = new Set(bound);
     // Bound to this channel, or bound to none. Bound to other channels only:
-    // restricted, and not to this one.
-    return ids.filter((id) => boundHere.has(id) || !boundSomewhere.has(id));
+    // restricted, and not to this one. The rows carry an id in one spelling, so
+    // the ids asked for are compared in it; one in another form is offered nowhere.
+    return ids.filter((asked) => {
+      if (!isUuidShape(asked)) return false;
+      const id = asked.toLowerCase();
+      return boundHere.has(id) || !boundSomewhere.has(id);
+    });
   }
 
   /**
