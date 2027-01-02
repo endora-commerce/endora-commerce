@@ -985,7 +985,8 @@ storefront shows one *Check your e-mail* page after every registration.
 The refusals that do not depend on the tax ID are unchanged and are checked first, in the same
 order for every tax ID: `422` for a request or custom-field value that is not valid (both the
 organization's and the first user's fields are checked, even when no company is created) and
-`409 EMAIL_ALREADY_REGISTERED` for an e-mail address that already has an account. The reply no
+`409 EMAIL_ALREADY_REGISTERED` for an e-mail address that already has an account. Every value of
+the request is checked before the address is. The reply no
 longer carries `organization`, `customerAccount`, `emailVerificationSent` or
 `emailConfirmationSent`, and it is never `201`, `409 ORGANIZATION_TAX_ID_EXISTS`,
 `429 ORGANIZATION_JOIN_REQUEST_LIMIT` or `409 REGISTRATION_CONFLICT_CHANGED`. An API client that

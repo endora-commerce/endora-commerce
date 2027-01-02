@@ -452,8 +452,12 @@ Klient zapisuje się przez `POST /api/v1/catalog/products/:id/notify-when-availa
 klienci; używany jest adres e-mail ich konta) albo przez
 `POST /api/v1/storefront/inventory/notify-when-available` (anonimowo lub po zalogowaniu; adres e-mail
 w treści żądania). Zapis jest
-odrzucany z `PRODUCT_UNMANAGED_STOCK`, gdy produkt nie ma śledzenia stanu; ponowny zapis jest
-idempotentny i zwraca istniejący wiersz.
+odrzucany z `PRODUCT_UNMANAGED_STOCK`, gdy produkt nie ma śledzenia stanu; ponowny zapis
+niczego nie zmienia we wcześniejszym.
+
+Obie trasy odpowiadają `202` z produktem, wariantem (albo `null`) i kodem kanału sprzedaży żądania
+(`productId`, `variantId`, `salesChannelCode`). Odpowiedź jest taka sama niezależnie od tego, czy
+adres był już zapisany.
 
 Zapis jest przyjmowany, gdy zamówienie nie może objąć ani jednej sztuki produktu: według tych samych sztuk i w
 tych samych magazynach, co odpowiedź o stanie dla sklepu w tym kanale i dla tej organizacji. Każdy produkt,

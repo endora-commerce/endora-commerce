@@ -63,6 +63,7 @@ import { CartLineStock } from './services/cart-line-stock.js';
 import { CartUpsellService } from './services/cart-upsell-service.js';
 import { CartCouponCheck } from './services/cart-coupon-check.js';
 import { CartCouponService } from './services/cart-coupon-service.js';
+import { connectionPoolMax, ConnectionTurns } from './services/connection-turns.js';
 import { CartConversionService } from './services/cart-conversion-service.js';
 import { CartAdminService } from './services/cart-admin-service.js';
 import { CartAuditService } from './services/cart-audit-service.js';
@@ -151,6 +152,7 @@ export interface CartShoppingListBridge {
 
 /** What `carts` resolves from the container, and the names it owns. */
 export interface CartsCradle {
+  readonly cartConnectionTurns: ConnectionTurns;
   readonly commandBus: CommandBus;
   readonly emFactory: () => EntityManager;
   readonly auditLogService: AuditPort;
@@ -437,9 +439,13 @@ export function registerModule(ctx: ModuleContext): void {
    * write the real consumer down; T048 is that settlement.
    */
   ctx.di.register({
+    // One for the process: orders and conversions of a cart share the pool.
+    cartConnectionTurns: ctx
+      .asFunction(({ emFactory }: CartsCradle) => new ConnectionTurns(() => connectionPoolMax(emFactory)))
+      .singleton(),
     cartPlacementApplyService: ctx
       .asFunction(
-        ({ emFactory, cartApprovalService, cartApprovalLimitService }: CartsCradle) =>
+        ({ emFactory, cartApprovalService, cartApprovalLimitService, cartConnectionTurns }: CartsCradle) =>
           new CartPlacementApplyService(
             emFactory,
             new CartLinePricing(
@@ -455,6 +461,7 @@ export function registerModule(ctx: ModuleContext): void {
             cartApprovalService,
             couponCheckOf(ctx),
             cartApprovalLimitService,
+            cartConnectionTurns,
           ),
       )
       .singleton(),
@@ -537,6 +544,7 @@ export function registerModule(ctx: ModuleContext): void {
         lazyPort<QuoteRequestReadPort>(ctx, 'quoteRequestReadPort'),
         lazyPort<CatalogProductReadPort>(ctx, 'catalogProductReadPort'),
         lazyPort<SalesChannelMembershipPort>(ctx, 'salesChannelMembershipPort'),
+        cradle.cartConnectionTurns,
       ),
       // Issue #168 — the read prices through the chain placement charges by.
       cartPricingRecompute: new CartPricingRecompute(

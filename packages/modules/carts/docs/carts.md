@@ -568,6 +568,20 @@ basket older than an hour — and runs a pass only when one is, so an idle
 instance writes no `tenant.escape_hatch` audit row for it. Repeated or
 concurrent passes are harmless: a pass takes only carts that are still due.
 
+## Taking turns
+
+One process handles a set number of orders and quote requests made from carts
+at a time, counted together, in the order they came. Together they use at most
+60 % of its database connections, so the rest of the shop always has some; an
+order counts as one connection, a quote request made from a cart as two. The
+others wait at most 10 seconds and are then refused with `409 VERSION_CONFLICT`
+(`details.code: 'checkout_busy'`): nothing was started,
+and the buyer can try again.
+
+A module that places orders through `orderCommandPort.place` needs to do
+nothing: every placement takes its turn. An order placed by a hook of another
+order runs in that order's turn.
+
 ## Conversions
 
 - **Cart → Quote Request**: `RfqService.createForCustomer` is reused; the
@@ -586,9 +600,9 @@ concurrent passes are harmless: a pass takes only carts that are still due.
   'cart_ordered'`), and no quote request is made. The same cart converted twice
   at once gives one quote request, and both requests answer with it. When the quote request fails,
   the cart stays open with its lines. A conversion waits at most 10 seconds for
-  the cart, and for a place: one process converts at most two carts at a time.
-  Then it answers `409 VERSION_CONFLICT` (`details.code: 'cart_busy'`) with
-  nothing changed.
+  the cart and for its turn (see *Taking turns* below). Then it answers
+  `409 VERSION_CONFLICT` with nothing changed: `details.code: 'cart_busy'` when
+  the cart was held, `'checkout_busy'` when no turn came.
 - **Quote Request → Cart**: adds the QR's items as one batch
   (`CartService.addItems`, see *Order minimums* below), priced from the price
   books like any other line. The QR's `desired_unit_price` is intentionally dropped — the

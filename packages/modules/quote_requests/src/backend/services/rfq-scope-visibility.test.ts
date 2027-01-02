@@ -52,7 +52,7 @@ describe('one rule, two callers — #seesOrganization and the customer-side reci
   it('both ask orgWideViewerRoleIds of the Organization', async () => {
     const { service, resolver, orgWideViewerRoleIds } = rig();
     await service.listVisibleForCustomer({ customerAccountId: COLLEAGUE, organizationId: ORG, organizationRoleId: ADMIN_ROLE });
-    await resolver.customerSide({ id: RFQ, organizationId: ORG, customerAccountId: REQUESTER, assignedAdminUserId: null });
+    await resolver.customerSide({ organizationId: ORG, customerAccountId: REQUESTER, assignedAdminUserId: null });
     expect(orgWideViewerRoleIds).toHaveBeenCalledTimes(2);
     expect(orgWideViewerRoleIds.mock.calls).toEqual([[ORG], [ORG]]);
   });
