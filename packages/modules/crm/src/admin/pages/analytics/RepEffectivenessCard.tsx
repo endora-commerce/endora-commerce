@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import type { OpportunityCurrencyTotal, OpportunityRepEffectivenessRow } from '@endora-commerce/contracts';
 import { EChart, type EChartProps, FigureCard, prefersReducedMotion, useChartColors, useFigure } from '@endora-commerce/admin-kit/components';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@endora-commerce/admin-kit/ui';
-import { useAppLanguage, useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useAppLanguage, useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { crmAnalyticsApi, type AnalyticsAnswer, type AnalyticsFilters } from '../../analytics-api.js';
 import { monthLabel } from '../../lib/analytics-format.js';
 import { NO_VALUE, moneyLabel } from '../../lib/labels.js';
@@ -51,12 +51,13 @@ export function rankReps(rows: readonly OpportunityRepEffectivenessRow[]): RepRa
 }
 
 function WonValue({ totals }: { totals: readonly OpportunityCurrencyTotal[] }): ReactNode {
+  const { language } = useTranslationContext();
   if (totals.length === 0) return NO_VALUE;
   return (
     <ul className="space-y-0.5">
       {totals.map((total) => (
         <li key={total.currency} className="whitespace-nowrap">
-          {moneyLabel(total.total, total.currency)}
+          {moneyLabel(total.total, total.currency, language)}
         </li>
       ))}
     </ul>

@@ -20,6 +20,7 @@ import {
   type RecordTabHostDeclaration,
   type RecordTabZoneName,
   type SettingsSettingAfterZoneProps,
+  type SettingsSettingEditorZoneProps,
   type SettingsSettingInputZoneProps,
   type TaskDetailZoneProps,
 } from './admin-contributions.js';
@@ -89,6 +90,42 @@ describe('the settings.setting.input zone', () => {
       match: { referenceSource: 'catalog.attribute' },
     });
     expect(parsed.match).toEqual({ referenceSource: 'catalog.attribute' });
+  });
+});
+
+/**
+ * `settings.setting.editor` — the form that edits one structured (`json`)
+ * setting in place of its JSON text (issue #3777). The module that declared the
+ * setting contributes it and narrows itself by `settingCode`; the host keeps
+ * the draft and the one Save.
+ */
+describe('the settings.setting.editor zone', () => {
+  it('is a declared member of the closed zone enum', () => {
+    expect(AdminZoneNameSchema.options).toContain('settings.setting.editor');
+  });
+
+  it('carries the setting, the channel, the parsed value, the edit callback and the refused paths', () => {
+    expectTypeOf<AdminZoneProps<'settings.setting.editor'>>().toEqualTypeOf<SettingsSettingEditorZoneProps>();
+    expectTypeOf<SettingsSettingEditorZoneProps>().toEqualTypeOf<{
+      readonly settingCode: string;
+      readonly ownerModule: string;
+      readonly channelCode: string | null;
+      readonly value: Readonly<Record<string, unknown>> | null;
+      readonly onChange: (next: Readonly<Record<string, unknown>>) => void;
+      readonly readOnly: boolean;
+      readonly describedById: string | undefined;
+      readonly errors: Readonly<Record<string, string>>;
+      readonly onUnsupportedValue: () => void;
+    }>();
+  });
+
+  it('accepts a contribution narrowed to one setting code', () => {
+    const parsed = AdminZoneContributionSchema.parse({
+      zone: 'settings.setting.editor',
+      weight: 0,
+      match: { settingCode: 'returns.return_address' },
+    });
+    expect(parsed.match).toEqual({ settingCode: 'returns.return_address' });
   });
 });
 

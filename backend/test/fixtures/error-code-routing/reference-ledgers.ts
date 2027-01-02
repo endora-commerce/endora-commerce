@@ -304,6 +304,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'sits in the platform block; its raiser is the HTTP error envelope. The Command Bus does not ' +
       'retry — hooks, the outbox and audit are not built to re-run. Lock order stays the primary fix.',
   },
+  DATABASE_BUSY: {
+    to: '_i18n',
+    reason:
+      'Minted for a request that got no database connection in time (503 with `Retry-After`). ' +
+      'One code for every module, so it sits in the platform block; its raiser is the HTTP error envelope.',
+  },
   REQUEST_ORIGIN_NOT_ALLOWED: {
     to: '_i18n',
     reason:
@@ -2631,6 +2637,36 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #627 (#86) for an external API intake refused while another intake of the ' +
       'same key holds its lock. It was `409 VALIDATION_FAILED` with `details.code` `intake_busy`, ' +
       'which is gone: one code, one reason.',
+  },
+  STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: refused while the `orders.consume_on_sent` switch is off. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_OPEN: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: another settlement is still open. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_NOT_PREVIEWED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: the settlement is not previewed, so it cannot be confirmed or applied. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_QUEUE_UNAVAILABLE: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: no queue runs in this deployment, so nothing would run a start. New surface, no earlier code.',
+  },
+  STOCK_SETTLEMENT_SCOPE_REFUSED: {
+    to: 'orders',
+    reason:
+      'Minted by issue #3898 for the screen that settles the stock of orders sent before the ' +
+      '0.118.0 upgrade: it covers every customer, so an administrator who sees only some is refused. New surface, no earlier code.',
   },
   SHIPMENT_ALREADY_GENERATED: {
     to: 'shipments',
@@ -4994,6 +5030,13 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'A Postgres deadlock (`40P01`) or serialization failure (`40001`) (issue #2225), mapped at ' +
       'the HTTP error boundary to a retryable 409. The noun is a concurrent write no one module ' +
       'owns; the raiser is the error envelope. Lock order stays the primary fix; this is the safety net.',
+  },
+  DATABASE_BUSY: {
+    tier: 'T3',
+    reason:
+      'No database connection came free in time, mapped at the HTTP error boundary to a 503 with ' +
+      '`Retry-After`. The noun is the process\'s connection pool, which no one module owns; the ' +
+      'raiser is the error envelope.',
   },
   REQUEST_ORIGIN_NOT_ALLOWED: {
     tier: 'T3',

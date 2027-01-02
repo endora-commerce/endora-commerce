@@ -9,6 +9,10 @@
   "readOnly.promotion": "Twoja rola pozwala tylko przeglądać tę promocję.",
   "readOnly.rules": "Twoja rola pozwala tylko przeglądać zapisane reguły.",
   "readOnly.view": "Podgląd",
+  "stats.groupBy.customer": "Klient",
+  "stats.groupBy.customerGroup": "Grupa klientów",
+  "stats.groupBy.organization": "Organizacja",
+  "stats.groupBy.salesChannel": "Kanał sprzedaży",
   "list.title": "Promocje",
   "list.new": "Nowa promocja",
   "list.count": "Promocje: {count}",
@@ -68,5 +72,14 @@
   "errors.PROMOTION_ATTRIBUTE_NOT_ELIGIBLE": "Atrybutu {attributeKey} nie można używać w regułach promocyjnych. Włącz to dla atrybutu w katalogu albo wybierz inny atrybut.",
   "settingLabels.promotions.enabled.name": "Promocje włączone",
   "module.name": "Promocje",
-  "module.description": "Silnik reguł promocji: kreator reguł, akcje, kupony, limity i statystyki."
+  "module.description": "Silnik reguł promocji: kreator reguł, akcje, kupony, limity i statystyki.",
+  "edit.keptDiscount.kept": "Ta promocja daje rabat w starszy sposób: {discount}. Zapis go zachowa. Aby go zmienić, wybierz typ akcji.",
+  "edit.keptDiscount.limited": "Obejmuje tylko produkty, kategorie lub inne kryteria, do których promocja jest ograniczona.",
+  "edit.keptDiscount.ruleUnused": "Reguła poniżej liczy się dopiero po wybraniu typu akcji.",
+  "edit.keptDiscount.replaced": "Po zapisie ta akcja zastąpi dotychczasowy rabat ({discount}).",
+  "edit.keptDiscount.limitsLost": "Ograniczenie do wybranych produktów, kategorii lub innych kryteriów przestanie wtedy działać. Dodaj te warunki do reguły poniżej.",
+  "edit.contributed.option": "Akcja z innego modułu ({type})",
+  "edit.contributed.kept": "Ta akcja pochodzi z innego modułu i jej ustawień nie można tu zmienić. Zapis ją zachowa.",
+  "edit.linkedRule.notLoaded": "Ta promocja korzysta z zapisanej reguły, której nie udało się wczytać. Zapis zachowa tę regułę.",
+  "edit.linkedRule.loading": "Wczytywanie zapisanej reguły tej promocji…"
 }

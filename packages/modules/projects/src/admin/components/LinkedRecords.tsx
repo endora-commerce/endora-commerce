@@ -174,15 +174,16 @@ interface LinkGroupProps {
   create?: ReactNode;
 }
 
-function amountLabel(link: ProjectLink): string | null {
+function amountLabel(link: ProjectLink, language: string): string | null {
   if (link.amount === undefined || link.currency === undefined) return null;
   const amount = Number(link.amount);
-  return Number.isFinite(amount) ? formatMoney(amount, link.currency) : null;
+  return Number.isFinite(amount) ? formatMoney(amount, link.currency, language) : null;
 }
 
 /** One kind: its links, then — for a writer who may — the picker. */
 function LinkGroup(props: LinkGroupProps): ReactNode {
   const { kind, links } = props;
+  const { language } = useAppLanguage();
   const t = useTranslation('projects');
   const headingId = useId();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -214,7 +215,7 @@ function LinkGroup(props: LinkGroupProps): ReactNode {
       ) : (
         <ul className="divide-y text-sm">
           {links.map((link) => {
-            const amount = amountLabel(link);
+            const amount = amountLabel(link, language);
             return (
               <li key={link.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
                 {link.available && link.number ? (

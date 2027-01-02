@@ -335,7 +335,7 @@ const submitButton = (): HTMLElement => screen.getByRole('button', { name: tr('r
 /** `specs/192` — *Create and share*; this file's bundle is `core` only, so the module's key is its placeholder. */
 const shareButton = (): HTMLElement => screen.getByRole('button', { name: 'quote_requests.create.share' });
 /** Issue #2001 — the total is money: the amount and the chosen channel's currency (the fixture's PLN). */
-const totalText = (amount: string): string => `${tr('rfqCreate.total')}: ${amount} PLN`;
+const totalText = (amount: string): string => `${tr('rfqCreate.total')}: PLN ${amount}`;
 
 async function retype(user: User, input: HTMLElement, value: string): Promise<void> {
   await user.clear(input);

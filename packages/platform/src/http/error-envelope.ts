@@ -3,6 +3,7 @@ import { DeadlockException } from '@mikro-orm/core';
 import { CustomerSessionRequiredError, ERROR_CODES, isAmountPrecisionIssue, isLineQuantityExceededIssue, isUnitPricePrecisionIssue, LINE_QUANTITY_MAX, type ErrorCode, type ErrorEnvelope, type ModuleErrorCode, type TranslationLanguage } from '@endora-commerce/contracts';
 import { ZodError, type core as zodCore } from 'zod';
 import { hasZodFastifySchemaValidationErrors } from '@fastify/type-provider-zod';
+import { DATABASE_CONNECTION_WAIT_MS, isConnectionWaitTimeout } from '../db/connection-wait.js';
 import { OrgWriteOutOfScopeError } from '../tenancy/tenant-context.js';
 import { carriesNul } from './refused-character.js';
 import { localizableDetail, localizableMessageRef } from './localizable-detail.js';
@@ -419,6 +420,28 @@ export function registerErrorEnvelope(app: FastifyInstance, options: ErrorEnvelo
         },
       };
       reply.status(409).send(envelope);
+      return;
+    }
+
+    // No database connection came free in time, or the database did not answer.
+    // The next request may well be served, so it is a 503 with a pause, not a
+    // 500. What the request had already saved stays saved, so the sentence does
+    // not say that nothing changed. Logged like any other 5xx.
+    if (someInChain(error, isConnectionWaitTimeout)) {
+      request.log.error(
+        { err: error, statusCode: 503, code: ERROR_CODES.DATABASE_BUSY },
+        `no database connection within ${String(DATABASE_CONNECTION_WAIT_MS / 1000)} s`,
+      );
+      const envelope: ErrorEnvelope = {
+        error: {
+          code: ERROR_CODES.DATABASE_BUSY,
+          message: 'The service is very busy right now. Try again in a moment.',
+          requestId,
+        },
+      };
+      reply.header('Retry-After', String(DATABASE_BUSY_RETRY_AFTER_SECONDS));
+      reply.header('Cache-Control', 'private, no-store');
+      reply.status(503).send(envelope);
       return;
     }
 
@@ -869,6 +892,9 @@ function isFastifyClientError(error: unknown): error is { statusCode: number; me
 
 /** How many levels of `cause` / `previous` {@link someInChain} reads. */
 const ERROR_CHAIN_MAX_DEPTH = 6;
+
+/** The pause a `503 DATABASE_BUSY` names. */
+const DATABASE_BUSY_RETRY_AFTER_SECONDS = 10;
 
 /** Deadlock and serialization failure. */
 const RETRYABLE_CONFLICT = ['40P01', '40001'];

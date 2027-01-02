@@ -203,7 +203,8 @@ export function registerModule(ctx: ModuleContext): void {
             },
           }),
       )
-      .singleton(),
+      .singleton()
+      .disposer((store: TranslationSnapshotStore) => store.close()),
     translationLanguages: ctx
       .asFunction(
         () =>

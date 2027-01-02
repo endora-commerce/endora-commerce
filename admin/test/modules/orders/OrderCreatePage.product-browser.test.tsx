@@ -58,7 +58,7 @@ vi.mock('react-router-dom', async () => {
 });
 
 const { OrderCreatePage } = await import('../../../../packages/modules/orders/src/admin/pages/OrderCreatePage');
-const { ApiError, formatMoney } = await import('@endora-commerce/admin-kit/lib');
+const { ApiError, ApiNetworkError, formatMoney } = await import('@endora-commerce/admin-kit/lib');
 
 // ---------------------------------------------------------------- bundle
 
@@ -324,7 +324,7 @@ const previewBodies = (): PreviewBody[] =>
     .map(([, body]) => body as PreviewBody);
 
 /** As the screen formats it, with the non-breaking space Testing Library's matcher normalises away. */
-const money = (amount: number): string => formatMoney(amount, 'PLN').replace(/\s+/g, ' ');
+const money = (amount: number): string => formatMoney(amount, 'PLN', 'en').replace(/\s+/g, ' ');
 
 /** The **Total** row of the order summary, as shown — `null` while there is no summary. */
 function summaryTotal(): string | null {
@@ -492,6 +492,163 @@ describe('OrderCreatePage — currency recovery and current pricing (#2467)', ()
     expect(screen.getByRole('option', { name: /Payment 1/ })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /Free transfer/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Euro payment/ })).toBeNull();
+  });
+});
+
+describe('OrderCreatePage — unavailable pricing preview (#3515)', () => {
+  async function readyForm(user: User): Promise<void> {
+    await renderPage();
+    await pickOption(user, byId('paymentMethodId'), 'Payment 1');
+    await pickOption(user, byId('deliveryMethodId'), 'Delivery 1');
+    await addThroughPicker(user, ['Widget 01']);
+  }
+
+  const previewRequests = (): number => previewBodies().length;
+  const createRequests = (): Array<Record<string, unknown>> => postSpy.mock.calls
+    .filter(([path]) => path === '/api/v1/admin/orders')
+    .map(([, body]) => body as Record<string, unknown>);
+
+  it('shows a 5xx failure and retry, and creates the valid order with its original inputs', async () => {
+    postSpy.mockImplementation((path: string) => path.endsWith('/preview')
+      ? Promise.reject(new ApiError(503, { error: { code: 'INTERNAL', message: 'Service unavailable' } }))
+      : Promise.resolve({ data: { id: 'new-order-1' } }));
+    const user = userEvent.setup();
+    await readyForm(user);
+    expect(submitButton()).toBeDisabled(); // debounce / request in flight
+    await screen.findByText(CORE['orderCreate.preview.error']!);
+    expect(screen.getByRole('button', { name: CORE['common.action.retry']! })).toHaveAttribute('type', 'button');
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    expect(summaryTotal()).toBeNull();
+    await user.click(submitButton());
+    expect(createRequests()).toEqual([expect.objectContaining({
+      customerAccountId: 'cust-1', salesChannelId: 'chan-1', paymentMethodId: 'pay-1', deliveryMethodId: 'del-1',
+      deliveryAddressId: 'addr-1', billingAddressId: 'addr-1', items: [{ productId: 'a01', quantity: 1 }],
+    })]);
+  });
+
+  it('lets a network failure through, but never an unclassified exception', async () => {
+    const user = userEvent.setup();
+    await readyForm(user);
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    postSpy.mockImplementation((path: string) => path.endsWith('/preview')
+      ? Promise.reject(new ApiNetworkError(new TypeError('Failed to fetch')))
+      : Promise.resolve({ data: { id: 'new-order-1' } }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Quantity Widget 01' }), { target: { value: '2' } });
+    await screen.findByText(CORE['orderCreate.preview.error']!);
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    expect(summaryTotal()).toBeNull();
+    postSpy.mockImplementation((path: string) => path.endsWith('/preview')
+      ? Promise.reject(new Error('unexpected client bug'))
+      : Promise.resolve({ data: { id: 'new-order-1' } }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Quantity Widget 01' }), { target: { value: '3' } });
+    expect(submitButton()).toBeDisabled();
+    await waitFor(() => expect(previewBodies().at(-1)?.items[0]?.quantity).toBe(3));
+    await screen.findByText(CORE['orderCreate.preview.error']!);
+    expect(submitButton()).toBeDisabled();
+  });
+
+  it('blocks business refusals, including currency and authorization', async () => {
+    const user = userEvent.setup();
+    await readyForm(user);
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    for (const [quantity, status, code] of [[2, 422, 'VALIDATION_FAILED'], [3, 403, 'FORBIDDEN'], [4, 409, 'ORDER_CURRENCY_MISMATCH']] as const) {
+      postSpy.mockImplementation((path: string) => path.endsWith('/preview')
+        ? Promise.reject(new ApiError(status, { error: { code, message: 'Refused' } }))
+        : Promise.resolve({ data: { id: 'new-order-1' } }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Quantity Widget 01' }), { target: { value: String(quantity) } });
+      await waitFor(() => expect(previewBodies().at(-1)?.items[0]?.quantity).toBe(quantity));
+      await screen.findByText(status === 409 ? ORDERS['admin.preview.currencyMismatch']! : CORE['orderCreate.preview.error']!);
+      expect(submitButton()).toBeDisabled();
+    }
+    expect(createRequests()).toEqual([]);
+  });
+
+  it('retries with the same form, blocks while pending, then restores the fresh total', async () => {
+    const pending = deferred<ReturnType<typeof servePreview>>();
+    let attempt = 0;
+    postSpy.mockImplementation((path: string) => {
+      if (!path.endsWith('/preview')) return Promise.resolve({ data: { id: 'new-order-1' } });
+      attempt += 1;
+      if (attempt === 1) return Promise.reject(new ApiError(503, { error: { code: 'INTERNAL', message: 'Down' } }));
+      return pending.promise;
+    });
+    const user = userEvent.setup();
+    await readyForm(user);
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    const before = previewRequests();
+    await user.click(screen.getByRole('button', { name: CORE['common.action.retry']! }));
+    expect(submitButton()).toBeDisabled();
+    await waitFor(() => expect(previewRequests()).toBe(before + 1));
+    expect(screen.queryByRole('button', { name: CORE['common.action.retry']! })).toBeNull();
+    expect(byId('paymentMethodId')).toHaveValue('Payment 1');
+    expect(byId('deliveryMethodId')).toHaveValue('Delivery 1');
+    expect(screen.getByRole('textbox', { name: 'Quantity Widget 01' })).toHaveValue('1');
+    await act(async () => pending.resolve(servePreview(previewBodies().at(-1)!)));
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    expect(summaryTotal()).toBe(money(27));
+    expect(screen.queryByText(CORE['orderCreate.preview.error']!)).toBeNull();
+  });
+
+  it('blocks after a retry refusal', async () => {
+    let attempt = 0;
+    postSpy.mockImplementation((path: string) => {
+      if (!path.endsWith('/preview')) return Promise.resolve({ data: { id: 'new-order-1' } });
+      attempt += 1;
+      return Promise.reject(attempt === 1
+        ? new ApiError(500, { error: { code: 'INTERNAL', message: 'Down' } })
+        : new ApiError(422, { error: { code: 'VALIDATION_FAILED', message: 'No' } }));
+    });
+    const user = userEvent.setup();
+    await readyForm(user);
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    const before = previewRequests();
+    await user.click(screen.getByRole('button', { name: CORE['common.action.retry']! }));
+    expect(submitButton()).toBeDisabled();
+    await waitFor(() => expect(previewRequests()).toBe(before + 1));
+    await screen.findByText(CORE['orderCreate.preview.error']!);
+    expect(submitButton()).toBeDisabled();
+    expect(createRequests()).toEqual([]);
+  });
+
+  it('an outage cannot bypass required fields or enable a newly edited order during debounce', async () => {
+    const pending = deferred<ReturnType<typeof servePreview>>();
+    postSpy.mockImplementation((_path: string, body: PreviewBody) => body.items[0]?.quantity === 1
+      ? Promise.reject(new ApiError(502, { error: { code: 'INTERNAL', message: 'Down' } }))
+      : pending.promise);
+    const user = userEvent.setup();
+    await readyForm(user);
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    const qty = screen.getByRole('textbox', { name: 'Quantity Widget 01' });
+    fireEvent.change(qty, { target: { value: '' } });
+    expect(submitButton()).toBeDisabled();
+    fireEvent.change(qty, { target: { value: '2' } });
+    expect(submitButton()).toBeDisabled();
+    expect(screen.queryByRole('button', { name: CORE['common.action.retry']! })).toBeNull();
+    await waitFor(() => expect(previewBodies().at(-1)?.items[0]?.quantity).toBe(2));
+    expect(submitButton()).toBeDisabled();
+    await act(async () => pending.resolve(servePreview(previewBodies().at(-1)!)));
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    expect(createRequests()).toEqual([]);
+  });
+
+  it('ignores an obsolete outage and invalidates the previous failure as inputs change', async () => {
+    const old = deferred<ReturnType<typeof servePreview>>();
+    const current = deferred<ReturnType<typeof servePreview>>();
+    const user = userEvent.setup();
+    await readyForm(user);
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    postSpy.mockImplementation((_path: string, body: PreviewBody) => body.items[0]?.quantity === 2 ? old.promise : current.promise);
+    const qty = screen.getByRole('textbox', { name: 'Quantity Widget 01' });
+    fireEvent.change(qty, { target: { value: '2' } });
+    await waitFor(() => expect(previewBodies().at(-1)?.items[0]?.quantity).toBe(2));
+    fireEvent.change(qty, { target: { value: '3' } });
+    expect(submitButton()).toBeDisabled();
+    await waitFor(() => expect(previewBodies().at(-1)?.items[0]?.quantity).toBe(3));
+    await act(async () => old.reject(new ApiError(503, { error: { code: 'INTERNAL', message: 'Old failure' } })));
+    expect(submitButton()).toBeDisabled();
+    expect(screen.queryByRole('button', { name: CORE['common.action.retry']! })).toBeNull();
+    await act(async () => current.resolve(servePreview(previewBodies().at(-1)!)));
+    await waitFor(() => expect(submitButton()).toBeEnabled());
   });
 });
 

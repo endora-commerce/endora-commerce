@@ -22,7 +22,7 @@ import {
   TableRow,
   type ComboboxOption,
 } from '@endora-commerce/admin-kit/ui';
-import { useTranslation } from '@endora-commerce/admin-kit/i18n';
+import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 import { crmApi } from '../api.js';
 import { CreateDocumentButton, CreatedDocumentNotice } from './CreateFromOpportunity.js';
 import { errorMessage, moneyLabel } from '../lib/labels.js';
@@ -86,6 +86,7 @@ export interface LinkedQuoteRequestsProps {
 export function LinkedQuoteRequests(props: LinkedQuoteRequestsProps): ReactNode {
   const returnHere = useReturnHere();
   const { opportunity, canWrite, reload } = props;
+  const { language } = useTranslationContext();
   const t = useTranslation('crm');
   const { isPresent } = useModulePresence();
   const { hasPermission } = useAuth();
@@ -262,7 +263,7 @@ export function LinkedQuoteRequests(props: LinkedQuoteRequestsProps): ReactNode 
                     ) : null}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {shown ? moneyLabel(item.total, item.currency ?? opportunity.currency) : null}
+                    {shown ? moneyLabel(item.total, item.currency ?? opportunity.currency, language) : null}
                     {shown && item.total !== undefined && item.agreement && item.agreement !== 'agreed' ? (
                       <Badge variant="outline" className="ml-2 font-normal">
                         {t(item.agreement === 'partial' ? 'links.quote.partiallyAgreed' : 'links.quote.notYetAgreed')}

@@ -22,6 +22,9 @@ export const ERROR_CODES = {
   // (`40001`) at the HTTP error boundary: a retryable 409, not an
   // unclassified 500. Lock order stays the primary fix; this is the safety net.
   TRANSACTION_CONFLICT: 'TRANSACTION_CONFLICT',
+  // 503 — no database connection came free in time, or the database did not
+  // answer, at the HTTP error boundary. Carries `Retry-After`.
+  DATABASE_BUSY: 'DATABASE_BUSY',
   // Issue #417 — a typed money amount with more than two decimal places
   // (`money-input.ts`). Refused, never rounded.
   AMOUNT_PRECISION_EXCEEDED: 'AMOUNT_PRECISION_EXCEEDED',
@@ -631,6 +634,19 @@ export const ERROR_CODES = {
   ORDER_INTAKE_LINES_REFUSED: 'ORDER_INTAKE_LINES_REFUSED',
   /** 409 — another intake for the same API key holds its lock; retry with the same Idempotency-Key. */
   ORDER_INTAKE_BUSY: 'ORDER_INTAKE_BUSY',
+  /**
+   * 409 — the stock settlement of orders sent before the 0.118.0 upgrade (issue #3898) is refused
+   * while the `orders.consume_on_sent` switch is off: with it off, sending takes nothing either.
+   */
+  STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF: 'STOCK_SETTLEMENT_CONSUME_ON_SENT_OFF',
+  /** 409 — another stock settlement is still open; `details.settlementId` and `details.status` name it. */
+  STOCK_SETTLEMENT_OPEN: 'STOCK_SETTLEMENT_OPEN',
+  /** 409 — the stock settlement is not previewed (or applying), so it cannot be confirmed or applied; `details.status`. */
+  STOCK_SETTLEMENT_NOT_PREVIEWED: 'STOCK_SETTLEMENT_NOT_PREVIEWED',
+  /** 503 — this deployment runs no queue, so a stock settlement cannot be started from the screen; the CLI can. */
+  STOCK_SETTLEMENT_QUEUE_UNAVAILABLE: 'STOCK_SETTLEMENT_QUEUE_UNAVAILABLE',
+  /** 403 — the stock settlement covers every customer's orders, so it is refused to an administrator who sees only some. */
+  STOCK_SETTLEMENT_SCOPE_REFUSED: 'STOCK_SETTLEMENT_SCOPE_REFUSED',
   /** 422 — the basket handed to placement belongs to another sales channel (feature 154). */
   ORDER_SALES_CHANNEL_MISMATCH: 'ORDER_SALES_CHANNEL_MISMATCH',
   /**

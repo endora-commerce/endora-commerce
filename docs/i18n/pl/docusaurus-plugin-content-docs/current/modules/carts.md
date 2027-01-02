@@ -542,6 +542,18 @@ wykonuje przebieg tylko wtedy, gdy taki jest, więc bezczynna instancja nie zapi
 wiersza audytu `tenant.escape_hatch`. Powtórzone lub równoległe przebiegi niczego nie psują: przebieg
 bierze tylko koszyki, które nadal na to czekają.
 
+## Kolejka
+
+Jeden proces obsługuje naraz określoną liczbę zamówień i zapytań ofertowych tworzonych z koszyków,
+liczoną łącznie, w kolejności zgłoszeń. Razem zajmują najwyżej 60 % jego połączeń z bazą danych,
+więc reszta sklepu zawsze ma wolne; zamówienie liczy się jako jedno połączenie, zapytanie z koszyka
+jako dwa. Pozostałe czekają najwyżej 10 sekund, a potem dostają odpowiedź `409 VERSION_CONFLICT`
+(`details.code: 'checkout_busy'`): nic nie zostało rozpoczęte i kupujący może spróbować ponownie.
+
+Moduł, który składa zamówienia przez `orderCommandPort.place`, nie musi nic robić: każde złożenie
+zamówienia czeka na swoją kolej. Zamówienie złożone przez hook innego zamówienia wykonuje się
+w jego ramach.
+
 ## Zamiany
 
 - **Koszyk → zapytanie ofertowe**: korzysta z `RfqService.createForCustomer`; zapisane w koszyku ceny
@@ -558,9 +570,9 @@ bierze tylko koszyki, które nadal na to czekają.
   w międzyczasie złożono zamówienie, dostaje odpowiedź `409 VERSION_CONFLICT` (`details.code:
   'cart_ordered'`) i zapytanie nie powstaje. Ten sam koszyk zamieniany dwa razy jednocześnie daje jedno
   zapytanie, a oba żądania dostają je w odpowiedzi. Gdy zapytania nie da się utworzyć, koszyk pozostaje
-  otwarty ze swoimi pozycjami. Zamiana czeka najwyżej 10 sekund na koszyk i na swoją kolej: jeden
-  proces zamienia najwyżej dwa koszyki naraz. Potem odpowiada `409 VERSION_CONFLICT`
-  (`details.code: 'cart_busy'`) i niczego nie zmienia.
+  otwarty ze swoimi pozycjami. Zamiana czeka najwyżej 10 sekund na koszyk i na swoją kolej
+  (zob. *Kolejka* niżej). Potem odpowiada `409 VERSION_CONFLICT` i niczego nie zmienia:
+  `details.code: 'cart_busy'`, gdy koszyk był zajęty, `'checkout_busy'`, gdy kolej nie nadeszła.
 - **Zapytanie ofertowe → koszyk**: dodaje pozycje zapytania jedną partią
   (`CartService.addItems`, zob. *Minimalne ilości zamówienia* niżej), wyceniane z cenników jak
   każda inna pozycja. `desired_unit_price` z zapytania jest celowo pomijane — źródłem prawdy są

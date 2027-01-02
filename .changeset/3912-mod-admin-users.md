@@ -1,5 +1,0 @@
----
-"@endora-commerce/mod-admin-users": minor
----
-
-The support session reaches the storefront when the API is served from another host (#3912). `POST /api/v1/admin/organizations/:id/impersonate` and `ImpersonationPort.start` also answer `storefrontHandoff`: a single-use link, valid for two minutes, to `/auth/impersonation/complete` on the storefront of the sales channel the start was made on (`sales_channels.storefront_url`, else `STOREFRONT_BASE_URL`). The storefront redeems it at the new unauthenticated `POST /api/v1/auth/impersonation/exchange`, which answers the session's cookie, or `400 IMPERSONATION_HANDOFF_INVALID` when the code is used, expired, for another channel, or its administrator lost `customers:impersonate`. `POST /api/v1/admin/impersonation/end` now also accepts the session's cookie alone, as the storefront sends it, and answers `restored: false`; with `admin_shadow_session` it answers as before. `ImpersonationService` gains `endSession`. The cookies the start sets on the API host are unchanged.

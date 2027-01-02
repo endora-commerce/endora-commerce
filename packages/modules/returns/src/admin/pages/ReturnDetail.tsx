@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AlertTriangle, ExternalLink, FileText, Mail, ShieldOff, Store, UserRound } from 'lucide-react';
-import { ApiError, apiBaseUrl, formatDate, formatDateTime, formatMoney, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiBaseUrl, formatDate, formatDateTime, formatMoney, formatNumber, useAuth, useModulePresence } from '@endora-commerce/admin-kit/lib';
 import { ConfirmDialog, RowActionMenu, RowActionMenuItem, RowActionMenuSeparator } from '@endora-commerce/admin-kit/components';
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, InlineStatus, Input, Label, Select, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useInlineStatus, type InlineStatusState, DecimalInput, focusInvalidDecimal } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
@@ -814,8 +814,8 @@ export function ReturnDetail(): ReactNode {
                 <dt className="text-muted-foreground">{tr('detail.creditDebt.label')}</dt>
                 <dd>
                   {tr(`detail.creditDebt.done.${rc.creditDebt.restOutstanding ? (rc.creditDebt.lowered > 0 ? 'creditOutstanding' : 'creditWithoutLimit') : rc.resolutionType}`, {
-                    lowered: formatMoney(rc.creditDebt.lowered, rc.currency),
-                    rest: formatMoney(rc.creditDebt.rest, rc.currency),
+                    lowered: formatMoney(rc.creditDebt.lowered, rc.currency, language),
+                    rest: formatMoney(rc.creditDebt.rest, rc.currency, language),
                   })}
                 </dd>
               </>
@@ -824,7 +824,7 @@ export function ReturnDetail(): ReactNode {
               <>
                 <dt className="text-muted-foreground">{tr('detail.paymentMissing.label')}</dt>
                 <dd>
-                  <span className="tabular-nums">{formatMoney(rc.amountDueLowered, rc.currency)}</span>
+                  <span className="tabular-nums">{formatMoney(rc.amountDueLowered, rc.currency, language)}</span>
                   <p className="text-xs text-muted-foreground">{tr('detail.paymentMissing.done')}</p>
                 </dd>
               </>
@@ -873,7 +873,7 @@ export function ReturnDetail(): ReactNode {
                       // Issue #2787 (PR 3) — what the settlement withheld on the line, and why.
                       <p className="text-xs text-muted-foreground">
                         {tr(`detail.deduction.${it.deduction.kind}`, {
-                          amount: formatMoney(it.deduction.amount, rc.currency),
+                          amount: formatMoney(it.deduction.amount, rc.currency, language),
                           reason: it.deduction.reason ?? '—',
                         })}
                       </p>
@@ -881,8 +881,8 @@ export function ReturnDetail(): ReactNode {
                     <LineAttachments rc={rc} itemId={it.id} productName={it.productName} />
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{it.quantity}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatMoney(it.approvedRefundAmount, rc.currency)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency, language)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatMoney(it.approvedRefundAmount, rc.currency, language)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -1053,7 +1053,7 @@ export function ReturnDetail(): ReactNode {
                   setPaymentChoice(choice);
                   setPaymentChoiceMissing(false);
                 }}
-                lowered={preview.figures ? formatMoney(preview.figures.amountDueLowered, rc.currency) : null}
+                lowered={preview.figures ? formatMoney(preview.figures.amountDueLowered, rc.currency, language) : null}
                 orderHref={orderId ? `/orders/${orderId}` : null}
                 missing={paymentChoiceMissing}
                 statedReceivedBy={prefill.paymentStatedReceivedBy ?? null}
@@ -1103,7 +1103,7 @@ export function ReturnDetail(): ReactNode {
               <Alert variant="warning">
                 <AlertDescription>
                   {tr('detail.settlement.chargesNotReturned', {
-                    amount: formatMoney(prefill.chargesNotReturned.delivery + prefill.chargesNotReturned.surcharge, rc.currency),
+                    amount: formatMoney(prefill.chargesNotReturned.delivery + prefill.chargesNotReturned.surcharge, rc.currency, language),
                   })}
                 </AlertDescription>
               </Alert>
@@ -1152,7 +1152,7 @@ export function ReturnDetail(): ReactNode {
                                 <Link to={`/returns/${c.returnCaseId}`} target="_blank" rel="noopener" className="underline underline-offset-2">
                                   {tr('detail.settlement.earlierComplaint', {
                                     reference: c.reference,
-                                    amount: formatMoney(c.amount, rc.currency),
+                                    amount: formatMoney(c.amount, rc.currency, language),
                                   })}
                                   <ExternalLink aria-hidden="true" className="ml-1 inline size-3 align-[-1px]" />
                                   <span className="sr-only"> {tr('detail.settlement.opensInNewTab')}</span>
@@ -1164,13 +1164,13 @@ export function ReturnDetail(): ReactNode {
                                 ? tr('detail.settlement.earlierComplaintTaken')
                                 : tr('detail.settlement.earlierComplaintLower')}
                               {it.maxRefundAmount !== undefined &&
-                                ` ${tr('detail.settlement.maxRefund', { amount: formatMoney(it.maxRefundAmount, rc.currency) })}`}
+                                ` ${tr('detail.settlement.maxRefund', { amount: formatMoney(it.maxRefundAmount, rc.currency, language) })}`}
                             </p>
                           </div>
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency)}</TableCell>
+                    <TableCell className="tabular-nums">{formatMoney(it.defaultRefundAmount, rc.currency, language)}</TableCell>
                     <TableCell>
                       <DecimalInput
                         places={2}
@@ -1193,7 +1193,7 @@ export function ReturnDetail(): ReactNode {
                           productName={it.productName}
                           withheldAmount={formatMoney(
                             Math.max(0, it.defaultRefundAmount - (approved[it.returnCaseItemId] ?? it.defaultRefundAmount)),
-                            prefill.currency,
+                            prefill.currency, language,
                           )}
                           allowed={it.allowedDeductionKinds ?? []}
                           value={declaredOf(it)}
@@ -1224,7 +1224,7 @@ export function ReturnDetail(): ReactNode {
                   return (
                     <TableRow key={key}>
                       <TableCell>{label}</TableCell>
-                      <TableCell className="tabular-nums">{formatMoney(charge.cap, rc.currency)}</TableCell>
+                      <TableCell className="tabular-nums">{formatMoney(charge.cap, rc.currency, language)}</TableCell>
                       <TableCell>
                         <DecimalInput
                           places={2}
@@ -2139,7 +2139,7 @@ function AttachmentsCard({ rc }: { rc: ReturnCaseDetail }): ReactNode {
                       <FileText className="size-4 text-muted-foreground" aria-hidden="true" />
                       <AttachmentLink rc={rc} attachment={a} />
                       <span className="text-xs text-muted-foreground">
-                        {tr('attachments.size', { size: (a.sizeBytes / 1024).toFixed(0) })} · {formatDateTime(a.createdAt, language)}
+                        {tr('attachments.size', { size: formatNumber(a.sizeBytes / 1024, language, 0) })} · {formatDateTime(a.createdAt, language)}
                       </span>
                     </li>
                   ))}

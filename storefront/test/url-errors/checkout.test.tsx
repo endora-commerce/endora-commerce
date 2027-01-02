@@ -209,14 +209,14 @@ const copy = [
   { language: 'en-US', delivery: /choose (?:a|another) delivery method\b[^.!]*\bPLN/i,
     chooseDelivery: /(?:choose|select|change)\b[^.!]*delivery method/i,
     previewFallback: 'The selected delivery method no longer matches your basket’s currency',
-    several: /(?:different|multiple|several) currencies|more than one currency/i, cartChanged: 'Your cart changed while you were ordering', cartOrdered: 'The order from this cart has already been placed', changed: 'The prices in your cart have changed',
+    several: /(?:different|multiple|several) currencies|more than one currency/i, cartChanged: 'Your cart changed while you were ordering', busy: 'Nothing was ordered or sent, and nothing was charged', cartOrdered: 'The order from this cart has already been placed', changed: 'The prices in your cart have changed',
     offDefault: /(?:cannot|can[’']t) (?:be )?order(?:ed)?\b[^.!]*\b(?:shop|store)[^.!]*\bcurrent currency/i,
     seller: /contact (?:the|your) seller/i, tryAgain: 'Try again', backToCart: 'Back to cart',
     subtotal: 'Products net', netTotal: 'Net total', placeOrder: 'Place order' },
   { language: 'pl-PL', delivery: /wybierz\b[^.!]*metodę dostawy\b[^.!]*\bPLN/i,
     chooseDelivery: /(?:wybierz|zmień)\b[^.!]*metodę dostawy/i,
     previewFallback: 'Wybrana metoda dostawy nie odpowiada już walucie koszyka',
-    several: /(?:różnych|wielu|kilku) walutach|więcej niż jednej walucie/i, cartChanged: 'Twój koszyk zmienił się w trakcie składania zamówienia', cartOrdered: 'Zamówienie z tego koszyka zostało już złożone', changed: 'Ceny w Twoim koszyku uległy zmianie',
+    several: /(?:różnych|wielu|kilku) walutach|więcej niż jednej walucie/i, cartChanged: 'Twój koszyk zmienił się w trakcie składania zamówienia', busy: 'Nic nie zostało zamówione ani wysłane i nie pobrano żadnej opłaty', cartOrdered: 'Zamówienie z tego koszyka zostało już złożone', changed: 'Ceny w Twoim koszyku uległy zmianie',
     offDefault: /nie (?:można|możesz)\b[^.!]*(?:zamówić|złożyć zamówienia)[^.!]*\b(?:aktualnej|obecnej|bieżącej) walucie sklepu/i,
     seller: /skontaktuj się ze? sprzedawcą/i, tryAgain: 'Spróbuj ponownie', backToCart: 'Wróć do koszyka',
     subtotal: 'Produkty netto', netTotal: 'Razem netto', placeOrder: 'Złóż zamówienie' },
@@ -483,6 +483,19 @@ describe.each(copy)('checkout currency recovery ($language)', (words) => {
     expect(checkoutDisplay(markup(again))).toContain(pln(30));
     expect(await submitCheckout(again, 'delivery-1')).toBe('/checkout/success?id=o1');
     expect(placementRequests()).toHaveLength(2);
+  });
+
+  it('tells that nothing was ordered or charged when the shop is too busy, and leads back to the checkout', async () => {
+    placementReply = () => {
+      placementReply = orderPlaced;
+      return refusal('VERSION_CONFLICT', { code: 'checkout_busy' });
+    };
+    const target = new URL(await submitCheckout(await checkoutPage(), 'delivery-1'), 'http://store.test');
+    expect(target.searchParams.get('reason')).toBe('VERSION_CONFLICT.checkout_busy');
+    const failurePage = markup(await FailurePage({ searchParams: Promise.resolve(Object.fromEntries(target.searchParams)) }));
+    expect(visibleText(failurePage.innerHTML)).toContain(words.busy);
+    expect(failurePage.querySelector('a[href="/checkout"]')?.textContent).toContain(words.tryAgain);
+    expect(await submitCheckout(await checkoutPage(), 'delivery-1')).toBe('/checkout/success?id=o1');
   });
 
   it('tells that the order is already placed and leads to the orders, not to a second one', async () => {

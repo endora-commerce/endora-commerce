@@ -1513,8 +1513,9 @@ body,
   .b2b-page:has(.b2b-sticky-form-actions) {
     padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   }
+  /* The sides only: a `margin` shorthand also removed the gap to what stands under the strip. */
   .b2b-tabs-scroll {
-    margin: 0 -4px;
+    margin-inline: -4px;
     padding: 0 4px;
     mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
   }

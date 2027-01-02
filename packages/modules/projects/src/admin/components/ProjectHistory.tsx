@@ -159,9 +159,8 @@ function withCustomFieldsSpread(state: unknown): unknown {
 
 /**
  * An audited state with `valueAmount` / `valueCurrency` as one `value` field —
- * the amount in its currency's conventions, as the Project screen shows it
- * (`valueLabel`), or `null` for no value. A change of either is a change of
- * the value, one row (T145).
+ * `1234.5 PLN`, compared as it is and written by `joinedValueLabel` — or `null`
+ * for no value. A change of either is a change of the value, one row (T145).
  */
 function withValueJoined(state: unknown): unknown {
   if (state === null || typeof state !== 'object' || Array.isArray(state)) return state;
@@ -170,9 +169,15 @@ function withValueJoined(state: unknown): unknown {
   const { valueAmount, valueCurrency, ...rest } = record;
   const value =
     typeof valueAmount === 'string' && typeof valueCurrency === 'string'
-      ? valueLabel({ amount: valueAmount, currency: valueCurrency })
+      ? `${Number(valueAmount)} ${valueCurrency}`
       : null;
   return { ...rest, value };
+}
+
+/** The value `withValueJoined` joined, in the admin UI language, as the Project screen shows it. */
+function joinedValueLabel(raw: unknown, language: string): string {
+  const [amount = '', currency = ''] = String(raw).split(' ');
+  return currency === '' ? String(raw) : valueLabel({ amount, currency }, language);
 }
 
 /** `stageName` → `stage name`. */
@@ -470,6 +475,8 @@ export function ProjectHistory(props: { project: ProjectDetail; reloadKey?: numb
         return t(`links.group.${String(raw)}`);
       case 'joinedFrom':
         return raw === 'quote_request' ? t('history.value.joinedFrom.quote_request') : humaniseKey(String(raw));
+      case 'value':
+        return joinedValueLabel(raw, language);
       case 'startOn':
       case 'startedOn':
       case 'deadlineOn':

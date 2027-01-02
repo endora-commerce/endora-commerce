@@ -135,8 +135,8 @@ describe('ReturnDetail — a refund of an order owed on a credit limit (#3395)',
     stub(RECEIVED, owed(300));
     api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
     render();
-    expect(await row('settlement.sum.debtLowered')).toHaveTextContent(/^12[.,]30/);
-    expect(await row('settlement.sum.paidOut.nobody')).toHaveTextContent(/^0[.,]00/);
+    expect(await row('settlement.sum.debtLowered')).toHaveTextContent(/^PLN\s12[.,]30/);
+    expect(await row('settlement.sum.paidOut.nobody')).toHaveTextContent(/^PLN\s0[.,]00/);
     expect(screen.getByText(NOTHING)).toBeInTheDocument();
     expect(screen.queryByLabelText(METHOD)).toBeNull();
     await screen.findByRole('button', { name: 'returns.detail.settlement.settle' });
@@ -157,8 +157,8 @@ describe('ReturnDetail — a refund of an order owed on a credit limit (#3395)',
     );
     api.post.mockResolvedValue({ data: { resolutionType: 'refund' } });
     render();
-    expect(await row('settlement.sum.debtLowered')).toHaveTextContent(/^10[.,]00/);
-    expect(await row('settlement.sum.paidOut.hand')).toHaveTextContent(/^2[.,]30/);
+    expect(await row('settlement.sum.debtLowered')).toHaveTextContent(/^PLN\s10[.,]00/);
+    expect(await row('settlement.sum.paidOut.hand')).toHaveTextContent(/^PLN\s2[.,]30/);
     const method = await screen.findByLabelText(METHOD);
     expect(await screen.findByRole('option', { name: 'Bank transfer' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Credit limit|orderMethod/ })).toBeNull();

@@ -142,7 +142,7 @@ function requests(figure: Figure): URLSearchParams[] {
 const last = (figure: Figure): URLSearchParams => requests(figure).at(-1) as URLSearchParams;
 
 /** The formatter separates with no-break spaces; `toHaveTextContent` folds them, so fold the expectation too. */
-const money = (amount: number, currency: string): string => formatMoney(amount, currency).replace(/\s+/g, ' ');
+const money = (amount: number, currency: string): string => formatMoney(amount, currency, 'en').replace(/\s+/g, ' ');
 
 beforeEach(() => {
   getSpy.mockReset();
