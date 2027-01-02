@@ -193,11 +193,11 @@ function settledDetails(payment: Payment, details: Record<string, unknown>): rea
   return written.added;
 }
 
-/** A settlement that is not applied writes none of its details, but a refund reported with them is kept. Answers the new ones. */
-function keepRefundReports(payment: Payment, details: Record<string, unknown> | undefined): readonly RefundAnomaly[] {
+/** A settlement that is not applied writes none of its details, but a refund reported with them is kept. */
+function keepRefundReports(payment: Payment, details: Record<string, unknown> | undefined): { added: readonly RefundAnomaly[]; changed: boolean } {
   const written = withRefundAnomalies(payment.providerDetails, refundReportsOf(details));
-  if (written.added.length > 0) payment.providerDetails = { ...(payment.providerDetails ?? {}), ...written.details };
-  return written.added;
+  if (written.changed) payment.providerDetails = { ...(payment.providerDetails ?? {}), ...written.details };
+  return written;
 }
 
 /** Whether the attempt already carries this very difference (a repeated notification). */
@@ -365,7 +365,7 @@ export class ReceivePaymentHandler {
               ...(payment.providerDetails ?? {}),
               [DECLINED_AFTER_REFUND_KEY]: { failureReason: input.failureReason ?? null, ...(input.providerDetails ? { details: input.providerDetails } : {}) },
             };
-            const anomalies = keepRefundReports(payment, input.providerDetails);
+            const { added: anomalies } = keepRefundReports(payment, input.providerDetails);
             await tx.flush();
             return {
               payment,
@@ -379,16 +379,10 @@ export class ReceivePaymentHandler {
               mismatch: null as ReceivePaymentSettlementMismatch | null,
             };
           }
-          // The retry's code for the same state, from the other caller (issue #630).
-          throw new HttpError(
-            409,
-            paymentsErrorCodes.PAYMENT_ALREADY_PAID,
-            'Payment is already settled; it cannot be marked failed.',
-            { code: 'mark_failed', orderId: payment.orderId, paymentId: payment.id, status: payment.status },
-          );
+          // A failure of a paid one is refused below, once what came with it is kept (issue #4036).
         }
-        const anomalies = keepRefundReports(payment, input.providerDetails);
-        if (anomalies.length > 0) await tx.flush();
+        const { added: anomalies, changed } = keepRefundReports(payment, input.providerDetails);
+        if (changed) await tx.flush();
         return {
           payment,
           anomalies,
@@ -458,8 +452,8 @@ export class ReceivePaymentHandler {
             [SETTLEMENT_MISMATCHES_KEY]: [...recorded, mismatch].slice(-SETTLEMENT_MISMATCHES_KEPT),
           };
         }
-        const anomalies = keepRefundReports(payment, input.providerDetails);
-        if (!repeat || anomalies.length > 0) await tx.flush();
+        const { added: anomalies, changed } = keepRefundReports(payment, input.providerDetails);
+        if (!repeat || changed) await tx.flush();
         return {
           payment,
           anomalies,
@@ -551,6 +545,16 @@ export class ReceivePaymentHandler {
     });
 
     await this.refundAnomalies?.announce(result.payment, result.anomalies);
+
+    if (input.outcome === 'failure' && result.payment.status === 'paid') {
+      // The retry's code for the same state, from the other caller (issue #630).
+      throw new HttpError(
+        409,
+        paymentsErrorCodes.PAYMENT_ALREADY_PAID,
+        'Payment is already settled; it cannot be marked failed.',
+        { code: 'mark_failed', orderId: result.payment.orderId, paymentId: result.payment.id, status: result.payment.status },
+      );
+    }
 
     if (result.mismatch) {
       if (!result.idempotent) {

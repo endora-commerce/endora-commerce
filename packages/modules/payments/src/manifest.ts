@@ -35,6 +35,8 @@ export const paymentsErrorCodes = defineModuleErrorCodes([
   // the gateway is called (`PaymentRefundLedger.claim`).
   'PAYMENT_REFUND_EXCEEDS_REMAINING',
   'PAYMENT_REFUND_AMOUNT_CHANGED',
+  // Issue #4036 — a refund to check was reported again after the person saw it.
+  'PAYMENT_REFUND_REPORTED_AGAIN',
 ]);
 
 export const paymentsSettingsManifest = defineModuleSettingsManifest({
@@ -229,6 +231,8 @@ export const manifest = defineModuleManifest({
     // through the return settlement that asked for the refund.
     { code: paymentsErrorCodes.PAYMENT_REFUND_EXCEEDS_REMAINING },
     { code: paymentsErrorCodes.PAYMENT_REFUND_AMOUNT_CHANGED },
+    // Issue #4036 — (`details`: seen, current).
+    { code: paymentsErrorCodes.PAYMENT_REFUND_REPORTED_AGAIN },
   ],
   // The bundle those sentences live in. This module shipped none until now —
   // it has no admin screen of its own — so the directory and this declaration

@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { REFUND_ANOMALY_REASONS, type RefundAnomaly } from '@endora-commerce/contracts';
-import { apiClient, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
+import { ApiError, apiClient, formatDateTime, useAuth } from '@endora-commerce/admin-kit/lib';
 import { Alert, AlertDescription, AlertTitle, Button } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
 
@@ -16,6 +16,8 @@ interface RefundAnomalyAlertsProps {
   payments: readonly RefundAnomalyPayment[];
   /** The attempt as the server answers it once one of its reports was marked as checked. */
   onChecked: (payment: RefundAnomalyPayment) => void;
+  /** Loads the payments again: one of the reports came again since it was shown. */
+  onReportedAgain: () => Promise<void>;
 }
 
 /**
@@ -25,12 +27,12 @@ interface RefundAnomalyAlertsProps {
  *
  * The amount is shown as its exact text: 1.005 written as money would read 1.01.
  */
-export function RefundAnomalyAlerts({ orderId, payments, onChecked }: RefundAnomalyAlertsProps): ReactNode {
+export function RefundAnomalyAlerts({ orderId, payments, onChecked, onReportedAgain }: RefundAnomalyAlertsProps): ReactNode {
   const t = useTranslation('payments');
   const { language } = useTranslationContext();
   const { hasPermission } = useAuth();
   const [busy, setBusy] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ id: string; message: string } | null>(null);
   const [done, setDone] = useState('');
   const status = useRef<HTMLParagraphElement>(null);
 
@@ -38,19 +40,28 @@ export function RefundAnomalyAlerts({ orderId, payments, onChecked }: RefundAnom
     payment.refundAnomalies.filter((anomaly) => anomaly.checkedAt === null).map((anomaly) => ({ payment, anomaly })),
   );
   const check = async (payment: RefundAnomalyPayment, anomaly: RefundAnomaly): Promise<void> => {
+    if (busy !== null) return;
     setBusy(anomaly.id);
     setFailed(null);
     setDone('');
     try {
       const answer = await apiClient.post<{ data: RefundAnomalyPayment }>(
         `/api/v1/admin/orders/${orderId}/payments/${payment.id}/refund-anomalies/${encodeURIComponent(anomaly.id)}/check`,
+        // What the person saw, so that a report nobody saw is not checked with it.
+        { seenCount: anomaly.reportedCount ?? 1 },
       );
       onChecked(answer.data);
       setDone(t('orderPayments.refundAnomaly.checked', { attempt: payment.attemptNo }));
       // The button that had the focus goes with its alert.
       status.current?.focus();
-    } catch {
-      setFailed(anomaly.id);
+    } catch (error) {
+      let message = t('orderPayments.refundAnomaly.checkFailed');
+      if (error instanceof ApiError && error.envelope.error.code === 'PAYMENT_REFUND_REPORTED_AGAIN') {
+        // The sentence holds the new count, so it stands also when loading fails.
+        message = error.envelope.error.message;
+        await onReportedAgain().catch(() => undefined);
+      }
+      setFailed({ id: anomaly.id, message });
     } finally {
       setBusy(null);
     }
@@ -84,10 +95,13 @@ export function RefundAnomalyAlerts({ orderId, payments, onChecked }: RefundAnom
             {anomaly.reportedAt !== null ? (
               <p>{t('orderPayments.refundAnomaly.reportedAt', { date: formatDateTime(anomaly.reportedAt, language) })}</p>
             ) : null}
+            {anomaly.reportedCount !== undefined ? (
+              <p className="font-medium">{t('orderPayments.refundAnomaly.reportedCount', { count: anomaly.reportedCount })}</p>
+            ) : null}
             <p>{t('orderPayments.refundAnomaly.whatToDo')}</p>
-            {failed === anomaly.id ? (
+            {failed?.id === anomaly.id ? (
               <p role="alert" className="font-medium">
-                {t('orderPayments.refundAnomaly.checkFailed')}
+                {failed.message}
               </p>
             ) : null}
             {hasPermission('payments:write') ? (
@@ -96,7 +110,8 @@ export function RefundAnomalyAlerts({ orderId, payments, onChecked }: RefundAnom
                 variant="outline"
                 size="sm"
                 className="mt-2 bg-card"
-                disabled={busy !== null}
+                // Not `disabled`: that would take the focus away, and a refused check leaves the button here.
+                aria-disabled={busy !== null}
                 onClick={() => void check(payment, anomaly)}
               >
                 {t('orderPayments.refundAnomaly.check')}

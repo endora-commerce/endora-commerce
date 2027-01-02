@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  checkRefundAnomalyRequestSchema,
   receivePaymentRequestSchema,
   refundAnomaliesOf,
   settlementMismatchesOf,
@@ -86,10 +87,11 @@ export async function registerPaymentsRoutes(
 
   app.post<{ Params: { id: string; paymentId: string; anomalyId: string } }>(
     '/api/v1/admin/orders/:id/payments/:paymentId/refund-anomalies/:anomalyId/check',
-    { preHandler: deps.requireAdmin('payments:write') },
+    { preHandler: deps.requireAdmin('payments:write'), config: { request: { body: checkRefundAnomalyRequestSchema } } },
     async (request) => {
       const { id, paymentId, anomalyId } = request.params;
-      return { data: serializePayment(await deps.refundAnomalyCheck.check(id, paymentId, anomalyId)) };
+      const { seenCount } = checkRefundAnomalyRequestSchema.parse(request.body ?? {});
+      return { data: serializePayment(await deps.refundAnomalyCheck.check(id, paymentId, anomalyId, seenCount)) };
     },
   );
 

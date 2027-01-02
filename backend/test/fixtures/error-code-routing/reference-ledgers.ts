@@ -2164,6 +2164,12 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by !1159 so a buyer retrying a payment that is no longer due reads a sentence ' +
       'instead of a generic refusal. The noun is a payment, which `payments` owns (D-121 T1).',
   },
+  PAYMENT_REFUND_REPORTED_AGAIN: {
+    to: 'payments',
+    reason:
+      'Minted by issue #4036 for a refund to check that was reported again after the person saw ' +
+      'it. The noun is a report kept on the payment, which `payments` owns.',
+  },
   PAYMENT_AMOUNT_LOWERED: {
     to: 'payments',
     reason: 'Minted by issue #3757 for a new payment of an order whose amount to pay a return lowered. New with the code.',

@@ -1842,6 +1842,11 @@ export const ERROR_CODES = {
    * amount (issue #1630; `details.requested`, `recorded`, `currency`).
    */
   PAYMENT_REFUND_AMOUNT_CHANGED: 'PAYMENT_REFUND_AMOUNT_CHANGED',
+  /**
+   * 409 — a refund to check was reported again after the person saw it, so it is not marked as
+   * checked (issue #4036; `details.seen`, `current`: the two counts).
+   */
+  PAYMENT_REFUND_REPORTED_AGAIN: 'PAYMENT_REFUND_REPORTED_AGAIN',
 
   // Payment methods — a method payments reference (issue #635, #86). Raised as
   // `VALIDATION_FAILED` with an English sentence until then; issue #632 gives

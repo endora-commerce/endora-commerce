@@ -23,8 +23,8 @@ describe('a reported refund to check', () => {
     expect(res.statusCode).toBe(200);
     return (res.json() as { data: Array<{ refundAnomalies: RefundAnomaly[] }> }).data[0]!.refundAnomalies;
   };
-  const check = (id: string, order = orderId) =>
-    h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${order}/payments/${paymentId}/refund-anomalies/${id}/check`, ...ADMIN });
+  const check = (id: string, order = orderId, payload?: object) =>
+    h.app.inject({ method: 'POST', url: `/api/v1/admin/orders/${order}/payments/${paymentId}/refund-anomalies/${id}/check`, ...(payload ? { payload } : {}), ...ADMIN });
   const bell = () => h.em().fork().find(AdminNotification, { kind: 'payments.refund_anomaly' });
   const payment = () => h.em().fork().findOneOrFail(Payment, { id: paymentId });
 
@@ -83,7 +83,7 @@ describe('a reported refund to check', () => {
 
   it('marks one as checked, with an audit entry, and changes nothing else', async () => {
     await references().mergeProviderDetails(paymentId, {
-      refundAnomaly: { reason: 'acme_chargeback', reportedRefundedAmount: '77.77', currency: 'PLN' },
+      refundAnomaly: { reason: 'acme_chargeback', reportedRefundedAmount: '77.77', currency: 'PLN', externalRefundId: 're_5' },
     });
     const before = await payment();
     const [anomaly] = await shown();
@@ -110,7 +110,7 @@ describe('a reported refund to check', () => {
     const first = (await shown())[0]!.checkedAt;
     expect((await check(anomaly!.id)).statusCode).toBe(200);
     await references().mergeProviderDetails(paymentId, {
-      refundAnomaly: { reason: 'acme_chargeback', reportedRefundedAmount: '77.77', currency: 'PLN' },
+      refundAnomaly: { reason: 'acme_chargeback', reportedRefundedAmount: '77.77', currency: 'PLN', externalRefundId: 're_5' },
     });
     expect(await shown()).toMatchObject([{ checkedAt: first }]);
     expect(await entries()).toHaveLength(1);
@@ -148,14 +148,17 @@ describe('a reported refund to check', () => {
     const report = (n: number) => ({ refundAnomaly: { reason: 'refund_failed_after_issue', externalRefundId: `re_${n}` }, session: 'not-kept' });
     // Paid already.
     expect(await receive().receive({ paymentId, outcome: 'success', providerDetails: report(1) })).toMatchObject({ idempotent: true });
+    // A failure of a paid one is refused, and the report that came with it is kept all the same.
+    await expect(receive().receive({ paymentId, outcome: 'failure', providerDetails: report(4) })).rejects.toMatchObject({ statusCode: 409 });
+    expect((await payment()).status).toBe('paid');
     // The amount differs, told twice.
     await h.em().fork().nativeUpdate(Payment, { id: paymentId }, { status: 'awaiting_payment' });
     for (const n of [2, 3]) {
       const answer = await receive().receive({ paymentId, outcome: 'success', amount: 1.11, currency: 'PLN', providerDetails: report(n) });
       expect(answer).toMatchObject({ status: 'awaiting_payment', idempotent: n === 3, settlementMismatch: { notifiedAmount: '1.11' } });
     }
-    expect((await shown()).map((entry) => entry.externalRefundId)).toEqual(['re_1', 're_2', 're_3']);
-    expect(await bell()).toHaveLength(3);
+    expect((await shown()).map((entry) => entry.externalRefundId)).toEqual(['re_1', 're_4', 're_2', 're_3']);
+    expect(await bell()).toHaveLength(4);
     expect((await payment()).providerDetails).not.toHaveProperty('session');
   });
 
@@ -169,6 +172,48 @@ describe('a reported refund to check', () => {
     await h.em().fork().nativeUpdate(Payment, { id: paymentId }, { closedAt: null });
     expect((await shown()).map((entry) => entry.externalRefundId)).toEqual(['re_1', 're_2']);
     expect(await bell()).toHaveLength(2);
+  });
+
+  it('counts a report a gateway sends again and again after the 409, with one bell entry, until it was checked', async () => {
+    const again = () =>
+      receive().receive({ paymentId, outcome: 'failure', providerDetails: { refundAnomaly: { reason: 'refund_amount_missing' } } });
+    for (let n = 0; n < 3; n += 1) await expect(again()).rejects.toMatchObject({ statusCode: 409 });
+    const [counted, ...others] = await shown();
+    expect([counted!.reportedCount, others]).toEqual([3, []]);
+    expect(await bell()).toHaveLength(1);
+    await check(counted!.id);
+    await expect(again()).rejects.toMatchObject({ statusCode: 409 });
+    expect((await shown()).map((entry) => [entry.reportedCount, entry.checkedAt === null])).toEqual([[3, false], [undefined, true]]);
+    expect(await bell()).toHaveLength(1);
+  });
+
+  it('does not check a report that came after the person looked', async () => {
+    const report = () => references().mergeProviderDetails(paymentId, { refundAnomaly: { reason: 'refund_amount_missing' } });
+    await report();
+    const [anomaly] = await shown();
+    await report();
+    const late = await check(anomaly!.id, orderId, { seenCount: 1 });
+    expect(late.statusCode).toBe(409);
+    expect((late.json() as { error: object }).error).toMatchObject({ code: 'PAYMENT_REFUND_REPORTED_AGAIN', details: { seen: 1, current: 2 } });
+    expect(await shown()).toMatchObject([{ reportedCount: 2, checkedAt: null }]);
+    expect((await check(anomaly!.id, orderId, { seenCount: 0 })).statusCode).toBe(400);
+    expect((await check(anomaly!.id, orderId, { seenCount: 2 })).statusCode).toBe(200);
+    // Checked already: a second press with an older count changes nothing and is not refused.
+    expect((await check(anomaly!.id, orderId, { seenCount: 1 })).statusCode).toBe(200);
+  });
+
+  it('takes a success of an attempt staff had closed, with the refund report that came along', async () => {
+    await h.em().fork().nativeUpdate(Payment, { id: paymentId }, { status: 'failed', closedAt: new Date() });
+    const { amount } = await payment();
+    const answer = await receive().receive({
+      paymentId, outcome: 'success', amount: Number(amount), currency: 'PLN',
+      providerDetails: { session: 's3', refundAnomaly: { reason: 'refund_failed_after_issue', externalRefundId: 're_1' } },
+    });
+    expect(answer).toMatchObject({ status: 'paid', idempotent: false });
+    expect((await payment()).providerDetails).toMatchObject({ session: 's3' });
+    expect(await shown()).toMatchObject([{ externalRefundId: 're_1', checkedAt: null }]);
+    expect(await bell()).toHaveLength(1);
+    await h.em().fork().nativeUpdate(Payment, { id: paymentId }, { closedAt: null });
   });
 
   it('refuses a report the payment does not keep, and a payment of another order', async () => {

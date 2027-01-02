@@ -131,6 +131,7 @@ kupującego). Do zgłoszenia #630 były to odpowiedzi `409 VALIDATION_FAILED`; s
 | `PAYMENT_AMOUNT_LOWERED` | `409` | ponowienie płatności zamówienia, którego rozliczone zwroty obniżyły kwotę do zapłaty (zgłoszenie #3757): próba obejmuje pełną sumę zamówienia | — |
 | `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | zwrot przez bramkę większy niż kwota, którą można jeszcze zwrócić z płatności (zob. *Zwroty przez bramkę płatności*) | `requested`, `maximum`, `currency`, a gdy zmieściłby się bez zwrotów, których nic nie potwierdza, także `unconfirmedKeys` |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | zwrot przez bramkę z kluczem idempotencji użytym już dla innej kwoty | `requested`, `recorded`, `currency` |
+| `PAYMENT_REFUND_REPORTED_AGAIN` | `409` | oznaczenie [zwrotu do sprawdzenia](#refund-anomalies) jako sprawdzonego z `seenCount` mniejszym niż liczba jednakowych zgłoszeń; bez `seenCount` nic nie jest porównywane | `seen`, `current` |
 
 Ponowienie przez kupującego najpierw odpowiada z własnych sprawdzeń kodem `PAYMENT_NOT_DUE`,
 `PAYMENT_ORDER_CLOSED` albo `PAYMENT_ADAPTER_UNAVAILABLE`; do trzech powyższych dochodzi tylko wtedy,
@@ -238,18 +239,22 @@ pytać o płatności każdego pokazywanego zamówienia.
 Porównaj zwroty z panelem operatora, popraw to, co się różni, a potem naciśnij **Oznacz jako
 sprawdzone** (`payments:write`). Ostrzeżenie znika; zgłoszenie zostaje w płatności z czasem
 sprawdzenia, a dziennik audytu mówi, kto je sprawdził. Nie zmienia to żadnej kwoty ani statusu.
+Jeśli po otwarciu zamówienia przyszło jednakowe zgłoszenie, oznaczenie jest odrzucane, a ostrzeżenie
+pokazuje nową liczbę.
 
 **Dla modułu bramki.** Zapisz zgłoszenie pod `REFUND_ANOMALY_KEY` (`refundAnomaly`) przez
 `paymentReferencePort.mergeProviderDetails` albo w `providerDetails` wywołania
 `receivePaymentPort.reflectRefund`. Jego kształt to `refundAnomalyReportSchema` z
 `@endora-commerce/contracts`. Wymagany jest tylko `reason`, a dozwolony jest dowolny tekst: nieznany
-panelowi dostaje zdanie ogólne. Podaj też `externalRefundId`, `reportedRefundedAmount` albo
-`reportedAt`, żeby powiadomienie wysłane dwa razy było jednym zgłoszeniem. Wszystkie zgłoszenia
+panelowi dostaje zdanie ogólne. Podaj też `externalRefundId` albo `reportedAt`, żeby powiadomienie
+wysłane dwa razy było jednym zgłoszeniem. Bez obu zgłoszenie takie samo jak jeszcze otwarte nie dodaje
+ostrzeżenia ani wpisu w dzwonku; otwarte ostrzeżenie pokazuje, ile takich zgłoszeń przyszło, bo dwa
+zwroty mogą mieć tę samą kwotę. Po sprawdzeniu następne zgłoszenie jest nowym ostrzeżeniem. Wszystkie zgłoszenia
 zostają w `refundAnomalies`, od najstarszego, ostatnie dwadzieścia; `refundAnomaly` to najnowsze.
 Moduł, który sam prowadzi tę listę, zapisuje ją tak, jak ją odczytał, razem z `id`, i dodaje nowy wpis
 z jego `reportedAt` i `externalRefundId` operatora. Dodawane są tylko wpisy, których płatność jeszcze
-nie widziała: wpis usunięty przez limit nie wraca, a wpis listy bez `id`, czasu, kwoty i numeru zwrotu
-jest pomijany, gdy zgłoszenie z takim `reason` jest już znane. Powód, którego platforma nie zna, trafia
+nie widziała: wpis usunięty przez limit nie wraca, a wpis listy bez `id`, czasu i numeru zwrotu
+liczy się jako kolejny tylko wtedy, gdy lista ma takich wpisów więcej, niż zna ich płatność. Powód, którego platforma nie zna, trafia
 do dziennika audytu jako `other`.
 
 ### O jaki zwrot można poprosić

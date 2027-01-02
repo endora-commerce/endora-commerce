@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { refundAnomaliesOf } from '@endora-commerce/contracts';
-import { checkRefundAnomaly, reasonForRecords, withRefundAnomalies } from './refund-anomalies.js';
+import { checkRefundAnomaly, reasonForRecords, reportRefundAnomaly, withRefundAnomalies } from './refund-anomalies.js';
 
 /** Issue #4036 — what an attempt keeps of the refunds that were reported and could not simply be booked. */
 const FAILED = { reason: 'refund_failed_after_issue', externalRefundId: 're_1' };
@@ -42,9 +42,26 @@ describe('refund anomalies of a payment', () => {
     expect(withRefundAnomalies(checked.details, { refundAnomaly: { ...FAILED, externalRefundId: 're_2' } }).added).toHaveLength(1);
   });
 
-  it('takes two reports that say nothing telling them apart for two', () => {
-    const report = { refundAnomaly: { reason: 'refund_amount_missing' } };
-    expect(refundAnomaliesOf(write(write(null, report), report))).toHaveLength(2);
+  it('counts a repeat that nothing tells apart while the first is open, and starts anew once it was checked', () => {
+    const report = { refundAnomaly: { reason: 'refund_amount_missing', reportedCount: 9 } };
+    const other = { refundAnomaly: FAILED };
+    let details = write(write(null, other), report);
+    expect(refundAnomaliesOf(details)[1]).not.toHaveProperty('reportedCount');
+    for (let n = 2; n <= 300; n += 1) {
+      const written = withRefundAnomalies(details, report);
+      expect(written).toMatchObject({ added: [], changed: true });
+      details = { ...details, ...written.details };
+    }
+    const [first, counted] = refundAnomaliesOf(details);
+    expect(refundAnomaliesOf(details)).toHaveLength(2);
+    expect([first!.externalRefundId, counted!.reportedCount]).toEqual(['re_1', 300]);
+    expect(details['refundAnomaly']).toEqual(counted);
+
+    const checked = checkRefundAnomaly(details, counted!.id, new Date())!.details;
+    const next = withRefundAnomalies(checked, report);
+    expect(next.added).toHaveLength(1);
+    expect(next.added[0]).not.toHaveProperty('reportedCount');
+    expect(refundAnomaliesOf(next.details)[1]).toMatchObject({ reportedCount: 300, checkedAt: expect.any(String) });
   });
 
   it('does not let a writer say it was checked', () => {
@@ -94,7 +111,8 @@ describe('refund anomalies of a payment', () => {
     // Neither a later write nor a module's own value for it makes it forget.
     const later = write(write(details, { refundAnomaliesForgotten: [] }), { alias: 'A1' });
     expect(withRefundAnomalies(later, { refundAnomalies: all }).added).toEqual([]);
-    expect(JSON.stringify(later['refundAnomaliesForgotten'])).not.toContain('acme');
+    // Hashes only: neither a module's text nor an id.
+    for (const mark of later['refundAnomaliesForgotten'] as string[]) expect(mark).toMatch(/^(id|at|of):[0-9a-f]{16}(\*\d+)?$/);
   });
 
   it('adds no list entry that nothing tells apart from a known one, and adds a first one once', () => {
@@ -105,6 +123,48 @@ describe('refund anomalies of a payment', () => {
       expect(withRefundAnomalies(first.details, { refundAnomaly: list[0], refundAnomalies: list }).added).toEqual([]);
     }
     expect(withRefundAnomalies(first.details, { refundAnomalies: [...list, { reason: 'acme', externalRefundId: 're_7' }] }).added).toHaveLength(1);
+  });
+
+  it('counts two refunds of one amount, and takes a list with both for the same two', () => {
+    const report = { reason: 'acme', reportedRefundedAmount: '10.00', currency: 'PLN' };
+    const count = (details: Details): unknown[] => refundAnomaliesOf(details).map((entry) => entry.reportedCount);
+    const two = write(write(null, { refundAnomaly: report }), { refundAnomaly: report });
+    expect(count(two)).toEqual([2]);
+    expect(withRefundAnomalies(two, { refundAnomaly: report, refundAnomalies: [report, report] })).toMatchObject({ added: [], changed: false });
+    const three = write(two, { refundAnomalies: [report, report, report] });
+    expect(count(three)).toEqual([3]);
+    // The list as it was read, and with one more.
+    const read = refundAnomaliesOf(three);
+    expect(withRefundAnomalies(three, { refundAnomalies: read }).changed).toBe(false);
+    const four = write(three, { refundAnomalies: [...read, report] });
+    expect(count(four)).toEqual([4]);
+    expect(withRefundAnomalies(four, { refundAnomalies: [...read, report] }).changed).toBe(false);
+    // Checked ones are still known to the list; only one more is a new report.
+    const checked = checkRefundAnomaly(two, refundAnomaliesOf(two)[0]!.id, new Date())!.details;
+    expect(withRefundAnomalies(checked, { refundAnomalies: [report, report] }).changed).toBe(false);
+    expect(withRefundAnomalies(checked, { refundAnomalies: [report, report, report] }).added).toHaveLength(1);
+    // Another time is another report.
+    const timed = { ...report, reportedAt: '2026-12-08T10:00:00.000Z' };
+    const known = write(null, { refundAnomalies: [timed] });
+    expect(withRefundAnomalies(known, { refundAnomaly: { ...timed, reportedAt: '2026-12-08T11:00:00.000Z' } }).added).toHaveLength(1);
+    expect(count(write(known, { refundAnomalies: [report, timed] }))).toEqual([2]);
+  });
+
+  it('still knows how many entries without a name the limit dropped', () => {
+    const list = Array.from({ length: 5 }, () => ({ reason: 'acme' }));
+    let details = write(null, { refundAnomalies: list });
+    for (let n = 1; n <= 20; n += 1) details = write(details, { refundAnomaly: { ...FAILED, externalRefundId: `re_${n}` } });
+    expect(refundAnomaliesOf(details).every((entry) => entry.reason === FAILED.reason)).toBe(true);
+    expect(withRefundAnomalies(details, { refundAnomalies: list }).changed).toBe(false);
+    expect(withRefundAnomalies(details, { refundAnomalies: [...list, list[0]] }).added).toHaveLength(1);
+  });
+
+  it('takes the same total told again for a repeat in a report of its own', () => {
+    const report = { reason: 'refunded_more_than_paid', reportedRefundedAmount: '15.00', currency: 'PLN', externalRefundId: null };
+    const first = reportRefundAnomaly(null, report);
+    expect(first.added).toHaveLength(1);
+    expect(reportRefundAnomaly(first.details, report).added).toEqual([]);
+    expect(reportRefundAnomaly(first.details, { ...report, reportedRefundedAmount: '16.00' }).added).toHaveLength(1);
   });
 
   it('tells two reports of the same moment apart by their reason', () => {

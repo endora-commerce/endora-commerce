@@ -1,5 +1,6 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { AdminNotificationRecordPort, RefundAnomaly } from '@endora-commerce/contracts';
+import { ModuleDisabledError } from '@endora-commerce/platform/kernel';
 import { reasonForRecords } from '../domain/refund-anomalies.js';
 import type { Payment } from '../entities/payment.entity.js';
 
@@ -55,13 +56,19 @@ export class RefundAnomalyNotifier implements RefundAnomalyAnnouncer {
   /**
    * Nothing of this payment is left to check: its entries go, for every administrator, with the
    * caller's Command. An entry for all of them has a read mark per person and none for everyone.
+   * `admin_notifications` may go off after it was looked up: the check counts, and nobody sees the
+   * bell then. Anything else that fails takes the check back with it.
    */
   async withdrawWithin(em: EntityManager, paymentId: string): Promise<void> {
-    await this.bell()?.removeBySubjectWithin(em, {
-      subjectType: 'payment',
-      subjectId: paymentId,
-      sourceModuleId: 'payments',
-      includeBroadcasts: true,
-    });
+    try {
+      await this.bell()?.removeBySubjectWithin(em, {
+        subjectType: 'payment',
+        subjectId: paymentId,
+        sourceModuleId: 'payments',
+        includeBroadcasts: true,
+      });
+    } catch (error) {
+      if (!(error instanceof ModuleDisabledError && error.moduleId === 'admin_notifications')) throw error;
+    }
   }
 }

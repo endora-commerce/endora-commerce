@@ -332,6 +332,7 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
           onChecked={(checked) =>
             setPayments((rows) => rows.map((row) => (row.id === checked.id ? { ...row, refundAnomalies: checked.refundAnomalies } : row)))
           }
+          onReportedAgain={readPayments}
         />
         <p ref={status} role="status" tabIndex={-1} className={closed === null ? 'sr-only' : 'mb-3 text-sm outline-none'}>
           {closed === null ? '' : tp('orderPayments.close.done', { attempt: closed })}

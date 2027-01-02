@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { ApiError } from '@endora-commerce/admin-kit/lib';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
@@ -93,6 +94,7 @@ const BUNDLE = {
     'orderPayments.refundAnomaly.amount': 'reported {amount}',
     'orderPayments.refundAnomaly.reference': 'reference {reference}',
     'orderPayments.refundAnomaly.reportedAt': 'on {date}',
+    'orderPayments.refundAnomaly.reportedCount': 'came {count} times',
     'orderPayments.refundAnomaly.whatToDo': 'compare it',
     'orderPayments.refundAnomaly.check': 'mark as checked',
     'orderPayments.refundAnomaly.checkFailed': 'not marked',
@@ -331,7 +333,7 @@ describe('payments contributes the order detail payment zone', () => {
     it('says what was reported, for a reason of the platform and for one of a module', async () => {
       answer([
         anomaly('a', 'amount_precision_exceeded'),
-        anomaly('b', 'acme_chargeback', { reportedRefundedAmount: null, currency: null, externalRefundId: null, reportedAt: null }),
+        anomaly('b', 'acme_chargeback', { reportedRefundedAmount: null, currency: null, externalRefundId: null, reportedAt: null, reportedCount: 3 }),
         anomaly('c', 'refunded_more_than_paid', { checkedAt: '2026-12-08T10:00:00.000Z' }),
       ]);
       const container = renderZone({});
@@ -343,10 +345,27 @@ describe('payments contributes the order detail payment zone', () => {
       expect(container.textContent).toMatch(/on .*2026/);
       expect(container.textContent).toContain('compare it');
       expect(container.textContent).toContain('not handled');
+      expect(container.textContent!.match(/came \S+ times/g)).toEqual(['came 3 times']);
       // Checked already.
       expect(container.textContent).not.toContain('more than paid');
       // `payments:read` alone sees it and cannot mark it.
       expect(buttons(container)).toHaveLength(0);
+    });
+
+    it('says that a report came again, and shows the new count', async () => {
+      answer([anomaly('a', 'acme_chargeback', { reportedCount: 2 })]);
+      const container = renderZone({ permissions: ['payments:read', 'payments:write'] });
+      await waitFor(() => expect(container.textContent).toContain('came 2 times'));
+      postSpy.mockImplementationOnce(async () => {
+        answer([anomaly('a', 'acme_chargeback', { reportedCount: 3 })]);
+        throw new ApiError(409, { error: { code: 'PAYMENT_REFUND_REPORTED_AGAIN', message: 'reported again' } } as never);
+      });
+      buttons(container)[0]!.focus();
+      fireEvent.click(buttons(container)[0]!);
+      await waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toBe('reported again'));
+      expect(container.textContent).toContain('came 3 times');
+      expect(postSpy.mock.lastCall![1]).toEqual({ seenCount: 2 });
+      expect(document.activeElement).toBe(buttons(container)[0]);
     });
 
     it('takes the warning away once it was marked as checked, and keeps it when that fails', async () => {
@@ -364,7 +383,7 @@ describe('payments contributes the order detail payment zone', () => {
       });
       fireEvent.click(buttons(container)[0]!);
       await waitFor(() => expect(container.textContent).not.toContain('too many decimals'));
-      expect(postSpy).toHaveBeenLastCalledWith(`/api/v1/admin/orders/${ORDER_ID}/payments/pay-1/refund-anomalies/a/check`);
+      expect(postSpy).toHaveBeenLastCalledWith(`/api/v1/admin/orders/${ORDER_ID}/payments/pay-1/refund-anomalies/a/check`, { seenCount: 1 });
       expect(container.textContent).toContain('not handled');
       expect(container.querySelector('[role="status"]')?.textContent).toBe('attempt 1 is checked');
     });

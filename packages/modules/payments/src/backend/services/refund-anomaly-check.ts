@@ -4,6 +4,7 @@ import type { CommandBus } from '@endora-commerce/platform/commands';
 import { HttpError } from '@endora-commerce/platform/http';
 import { checkRefundAnomaly, reasonForRecords } from '../domain/refund-anomalies.js';
 import { Payment } from '../entities/payment.entity.js';
+import { paymentsErrorCodes } from '../../manifest.js';
 import type { RefundAnomalyNotifier } from './refund-anomaly-notifier.js';
 
 /**
@@ -19,7 +20,7 @@ export class RefundAnomalyCheckService {
     private readonly notifier: Pick<RefundAnomalyNotifier, 'withdrawWithin'>,
   ) {}
 
-  async check(orderId: string, paymentId: string, anomalyId: string): Promise<Payment> {
+  async check(orderId: string, paymentId: string, anomalyId: string, seenCount?: number): Promise<Payment> {
     // The order is what an administrator's reach is judged by; a payment carries no Organization.
     if (!(await this.orderRead.findById(orderId))) {
       throw new HttpError(404, ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
@@ -38,6 +39,15 @@ export class RefundAnomalyCheckService {
         }
         // Somebody else was faster: nothing to write, and nothing to record twice.
         if (!checked.changed) return { result: payment, skipAudit: true };
+        const count = checked.anomaly.reportedCount ?? 1;
+        if (seenCount !== undefined && count > seenCount) {
+          throw new HttpError(
+            409,
+            paymentsErrorCodes.PAYMENT_REFUND_REPORTED_AGAIN,
+            'This refund was reported again since it was shown; compare it once more.',
+            { seen: seenCount, current: count },
+          );
+        }
         payment.providerDetails = checked.details;
         await em.flush();
         if (checked.open === 0) await this.notifier.withdrawWithin(em, payment.id);

@@ -326,8 +326,8 @@ export const REFUND_ANOMALY_KEY = 'refundAnomaly';
  * A module needs only the key above. One that keeps the list itself may write it too: the list as it
  * read it, with the `id`s, plus its new entry, which should carry its `reportedAt` and the provider's
  * `externalRefundId`. What the attempt already has stays, and only entries it has not seen are added:
- * one that was dropped by the limit of twenty does not come back, and an entry of the list with no
- * `id`, `reportedAt`, amount or reference is not added when a report with its `reason` is known.
+ * one that was dropped by the limit of twenty does not come back, and an entry with no
+ * `id`, `reportedAt` or reference counts as one more when the list has more like it than the attempt knows.
  */
 export const REFUND_ANOMALIES_KEY = 'refundAnomalies';
 
@@ -359,9 +359,10 @@ export const refundAnomalyReportSchema = z.object({
   externalRefundId: z.string().nullable().optional(),
   /**
    * When it was reported; the time of writing when absent. A report repeated with the same reason is
-   * taken for the one already kept when it has the same `reportedAt`, or the same amount, currency and
-   * `externalRefundId` and names an amount or a reference. So give one of the three: without them
-   * every repeat is a new report.
+   * taken for the one already kept when the amount and currency are the same too, and it has the same
+   * `externalRefundId` or the same `reportedAt`. So give one of these two: a report with neither
+   * that says the same as one still open raises the `reportedCount` of that one, because two refunds
+   * may have the same amount; once that one was checked, it is a new report.
    */
   reportedAt: isoDateTimeSchema.optional(),
 });
@@ -378,8 +379,16 @@ export const refundAnomalySchema = z.object({
   reportedAt: z.string().nullable(),
   /** When a member of staff marked it as checked; `null` while nobody did. */
   checkedAt: z.string().nullable(),
+  /** How often it was reported, when more than once without anything that tells the reports apart. */
+  reportedCount: z.number().int().min(2).optional(),
 });
 export type RefundAnomaly = z.infer<typeof refundAnomalySchema>;
+
+/** The body of `POST …/refund-anomalies/:anomalyId/check`; it may be left out. */
+export const checkRefundAnomalyRequestSchema = z.object({
+  /** The count the person saw, 1 when none was shown. The check is refused when more reports came since. */
+  seenCount: z.number().int().min(1).optional(),
+});
 
 const textOrNull = (value: unknown): string | null =>
   typeof value === 'string' && value !== '' ? value : typeof value === 'number' ? String(value) : null;
@@ -391,9 +400,11 @@ const textOrNull = (value: unknown): string | null =>
 function refundAnomalyOf(value: unknown): RefundAnomaly {
   const entry = (typeof value === 'object' ? value : {}) as Record<string, unknown>;
   const reportedAt = textOrNull(entry['reportedAt']);
+  const { reportedCount, ...rest } = entry;
   return {
     // What else the writer gave stays with it.
-    ...entry,
+    ...rest,
+    ...(typeof reportedCount === 'number' && Number.isSafeInteger(reportedCount) && reportedCount > 1 ? { reportedCount } : {}),
     id: textOrNull(entry['id']) ?? reportedAt ?? 'unnamed',
     reason: textOrNull(entry['reason']) ?? 'unspecified',
     reportedRefundedAmount: textOrNull(entry['reportedRefundedAmount']),

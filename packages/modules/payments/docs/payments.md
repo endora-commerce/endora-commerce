@@ -138,6 +138,7 @@ status is unchanged.
 | `PAYMENT_AMOUNT_LOWERED` | `409` | a retry of an order whose settled returns lowered what is left to pay (issue #3757): an attempt takes the order's full total | — |
 | `PAYMENT_REFUND_EXCEEDS_REMAINING` | `422` | a gateway refund above what the payment can still refund (see *Gateway refunds*) | `requested`, `maximum`, `currency`, and `unconfirmedKeys` when it would fit without the refunds nothing confirms |
 | `PAYMENT_REFUND_AMOUNT_CHANGED` | `422` | a gateway refund whose idempotency key was already used for another amount | `requested`, `recorded`, `currency` |
+| `PAYMENT_REFUND_REPORTED_AGAIN` | `409` | [a refund to check](#refund-anomalies) is marked as checked with a `seenCount` lower than the number of identical reports; without `seenCount` nothing is compared | `seen`, `current` |
 
 The buyer's retry answers `PAYMENT_NOT_DUE`, `PAYMENT_ORDER_CLOSED` or
 `PAYMENT_ADAPTER_UNAVAILABLE` from its own gates first; it reaches the three
@@ -252,21 +253,25 @@ for the payments of every order it shows.
 Compare the refunds with the provider's panel, correct what differs, then press
 **Mark as checked** (`payments:write`). The warning goes; the report stays on
 the payment with the time it was checked, and the audit log says who did it. It
-changes no amount and no status.
+changes no amount and no status. When an identical report came after you opened
+the order, the check is refused, and the warning shows the new number.
 
 **For a gateway module.** Write the report under `REFUND_ANOMALY_KEY`
 (`refundAnomaly`) with `paymentReferencePort.mergeProviderDetails`, or in the
 `providerDetails` of `receivePaymentPort.reflectRefund`. Its shape is
 `refundAnomalyReportSchema` of `@endora-commerce/contracts`. Only `reason` is
 required, and any text is allowed: one the panel does not know gets a general
-sentence. Give `externalRefundId`, `reportedRefundedAmount` or `reportedAt` as
-well, so that a notification sent twice is taken for one report. Every report is
+sentence. Give `externalRefundId` or `reportedAt` as well, so that a notification
+sent twice is taken for one report. Without both, a report that
+says the same as one still open adds no warning and no bell entry; the open
+warning shows how many such reports came, because two refunds may have the same
+amount. Once that one is checked, the next report is a new warning. Every report is
 kept in `refundAnomalies`, oldest first, the last twenty; `refundAnomaly` is the
 latest. A module that keeps the list itself writes it as it read it, with the
 `id`s, plus its new entry with its `reportedAt` and the provider's
 `externalRefundId`. Only entries the payment has not seen are added; one the limit
-dropped does not come back, and a list entry with no `id`, time, amount or
-reference is left out when a report with its `reason` is known. A reason the
+dropped does not come back, and a list entry with no `id`, time or reference
+counts as one more only when the list has more like it than the payment knows. A reason the
 platform does not know is written to the audit log as `other`.
 
 ### What a refund may ask for
