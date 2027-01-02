@@ -733,7 +733,8 @@ export class ReturnSettlementService {
    * nothing written, sent or locked. What is only missing is listed beside the figures; what is wrong is
    * refused as the settlement refuses it. The documents are not checked: that is the settlement's, once
    * nothing is missing. One exception (issue #4006): a debit note for damages names the seller data it
-   * lacks, since nothing else in the settlement's form says so.
+   * lacks, since nothing else in the settlement's form says so — where the settlement would refuse without
+   * it, not on a repeat that goes on and leaves the note failed.
    */
   async preview(id: string, input: SettlementRequest): Promise<SettlementPreview> {
     const missing: SettlementMissing[] = [];
@@ -755,7 +756,7 @@ export class ReturnSettlementService {
     const stored = readSettlementDecision(rc);
     const anew = stored !== null && (unconfirmed !== null || (await this.#settledAnew(rc, items, stored, input)));
     if (input.withoutCorrectiveInvoice && !stored) throw correctionWaiverRefused(rc, 'not_started');
-    if (input.refundMade) await this.#checkRefundMade(rc, input, input.refundMade);
+    const statedMade = input.refundMade ? await this.#checkRefundMade(rc, input, input.refundMade) : false;
     if (anew) requireRefundMethod(context, input, onMissing);
     const plan =
       stored && !anew
@@ -765,8 +766,28 @@ export class ReturnSettlementService {
             refundStatedNotMade: unconfirmed !== null,
             asStated: { refundNotMade: unconfirmed !== null, takenBack: anew },
           });
-    await this.#sellerDataOfNote(rc, items, plan, onMissing);
+    const repeat = stored !== null && !anew;
+    if (await this.#checksDocuments(rc, plan, input, { repeat, statedMade })) await this.#sellerDataOfNote(rc, items, plan, onMissing);
     return { ...(await this.#figures(rc, context, plan, input, { takenBack: anew })), missing };
+  }
+
+  /**
+   * Issue #4006 — whether {@link settle} checks the documents before it carries `plan` out, so that a note
+   * it cannot issue refuses the settlement. A first attempt always does. A repeat does only while no money
+   * is known to have moved ({@link #validateAgain}, {@link #waiveCorrection}); after that the settlement
+   * goes on and leaves the note failed, so nothing is missing for it.
+   */
+  async #checksDocuments(
+    rc: ReturnCase,
+    plan: SettlementPlan,
+    input: SettlementRequest,
+    { repeat, statedMade }: { repeat: boolean; statedMade: boolean },
+  ): Promise<boolean> {
+    if (!repeat) return true;
+    if (!isDecision(plan)) return false;
+    if (!input.withoutCorrectiveInvoice) return (await this.deps.attempts.moneyState(rc.id, plan)) === 'not_recorded';
+    if (statedMade && this.deps.attempts.canAsk(plan)) return false;
+    return (await this.deps.attempts.moneyState(rc.id, plan)) !== 'moved';
   }
 
   /**

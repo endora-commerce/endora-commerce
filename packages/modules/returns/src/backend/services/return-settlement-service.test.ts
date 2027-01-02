@@ -991,6 +991,33 @@ describe('ReturnSettlementService — the deduction it stores (#2787, PR 3)', ()
         deps.debitNote.validateForReturn.mockRejectedValue(new HttpError(422, 'DEBIT_NOTE_AMOUNT_CHANGED', 'Changed'));
         expect((await preview(service, DAMAGES)).missing).toEqual([]);
       });
+
+      /** A first attempt that recorded its decision and stopped at the refund, so the next one repeats it. */
+      async function repeated() {
+        const s = settled();
+        s.deps.paymentRefund.refund.mockRejectedValueOnce(new Error('Gateway timed out'));
+        await expect(settle(s.service, DAMAGES)).rejects.toThrow('Gateway timed out');
+        expect(s.rc['settlementDecision']).toBeTruthy();
+        s.deps.debitNote.validateForReturn.mockReset();
+        s.deps.debitNote.validateForReturn.mockRejectedValue(sellerMissing());
+        return s;
+      }
+
+      it('asks nothing of the seller on a repeat whose money has moved: the settlement goes on and leaves the note failed', async () => {
+        const { service, rc, deps } = await repeated();
+        deps.attempts.moneyState.mockResolvedValue('moved');
+        expect((await preview(service, DAMAGES)).missing).toEqual([]);
+
+        deps.debitNote.issueForReturn.mockRejectedValue(sellerMissing());
+        await settle(service, DAMAGES);
+        expect(rc).toMatchObject({ debitNoteOutcome: 'failed', debitNoteId: null });
+      });
+
+      it('still lists the seller data on a repeat whose money has not moved, which the settlement refuses', async () => {
+        const { service } = await repeated();
+        expect((await preview(service, DAMAGES)).missing).toEqual([{ code: 'seller_data' }]);
+        await expect(settle(service, DAMAGES)).rejects.toMatchObject({ code: 'INVOICE_SELLER_DATA_MISSING' });
+      });
     });
   });
 });
