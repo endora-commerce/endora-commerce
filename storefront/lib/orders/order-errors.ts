@@ -18,6 +18,7 @@ export const ORDER_ERRORS = defineUrlErrors({
     PAYMENT_ORDER_CLOSED: 'account.order.error.PAYMENT_ORDER_CLOSED',
     // Issue #3757 — a return lowered what is left to pay.
     PAYMENT_AMOUNT_LOWERED: 'account.order.error.PAYMENT_AMOUNT_LOWERED',
+    PAYMENT_AMOUNT_CHANGED: 'account.order.error.PAYMENT_AMOUNT_CHANGED',
     PAYMENT_ADAPTER_UNAVAILABLE: 'account.order.error.PAYMENT_ADAPTER_UNAVAILABLE',
     // Issue #630 — the payment's own state, which pay-again reaches past its order-level gates
     // when the latest attempt changed after they read the order.

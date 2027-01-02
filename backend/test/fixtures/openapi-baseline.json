@@ -5897,6 +5897,15 @@
         }
       }
     },
+    "/api/v1/admin/orders/{id}/payments/{paymentId}/close": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{id}/refund-mark": {
       "delete": {
         "responses": {

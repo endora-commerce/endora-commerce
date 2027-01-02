@@ -1177,9 +1177,8 @@ changed.
   settlement, nothing is settled: `409 RETURN_PAYMENT_RECORDED`, and the operator settles again as
   for a paid order. A case already settled keeps its result, and a later return of the same order is
   paid out.
-- **The rest is not paid online.** A new online payment would take the full total, so *Pay again* is
-  not offered and `payments` refuses it (`PAYMENT_AMOUNT_LOWERED`); the shop agrees with the customer
-  how to pay the rest. A payment opened before the settlement can still take the full total. The order
+- **The rest can be paid online** when the gateway takes the lower amount: see [Paying what a return
+  left to pay](payments.md#paying-the-rest). Otherwise the shop agrees with the customer how to pay it. A payment opened before the settlement can still take the full total. The order
   page then says how much the customer paid and how much is owed to them, from the payment's own amount,
   and is where you record that you returned it (see [The amount to pay after a
   return](orders.md#the-amount-to-pay-after-a-return)). The case only says that a difference is owed, with a

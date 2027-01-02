@@ -1,11 +1,13 @@
 import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
-import { ERROR_CODES, type OrderReadPort, isUuidShape } from '@endora-commerce/contracts';
+import { ERROR_CODES, compareDecimals, type OrderReadPort, isUuidShape } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import { AuditLogEntry } from '@endora-commerce/platform/kernel';
+import type { OrderPaymentStatusLockPort } from '@endora-commerce/mod-orders/ports';
 import { Payment } from '../entities/payment.entity.js';
 import { isGatewayUrl } from '../domain/gateway-url.js';
 import { paymentsErrorCodes } from '../../manifest.js';
+import { amountChanged, notDue } from './payment-attempt-close-service.js';
 
 /**
  * The two things "open a retry" can mean, kept apart because they are the
@@ -20,6 +22,14 @@ import { paymentsErrorCodes } from '../../manifest.js';
 export interface OpenRetryResult {
   payment: Payment;
   opened: boolean;
+}
+
+/** What a retry asks for once returns lowered the order (issue #3886). */
+export interface RetryTerms {
+  /** What is left to pay, `null` when no return lowered it: the attempt then takes what the latest one took. */
+  readonly amountDue?: () => Promise<number | null>;
+  /** The most the payer agreed to. */
+  readonly atMost?: number | undefined;
 }
 
 /**
@@ -41,6 +51,7 @@ export class PaymentService {
   constructor(
     private readonly emFactory: () => EntityManager,
     private readonly orderRead: OrderReadPort,
+    private readonly orderLock: OrderPaymentStatusLockPort,
   ) {}
 
   /**
@@ -78,23 +89,28 @@ export class PaymentService {
    * The next attempt for `orderId`, opening one only when the latest has
    * failed.
    *
-   * The latest attempt is read `FOR UPDATE`, so two callers racing on the same
-   * order serialise here and the second sees what the first wrote: a buyer
-   * double-clicking gets one new attempt, not two. It is the same row the
-   * settlement ingress resolves, so a retry and a late gateway callback cannot
-   * interleave halfway through each other.
+   * The order's row is locked before its latest attempt is read, as a reported
+   * success and a close lock it, so two callers racing on the same order
+   * serialise here and the second sees what the first wrote: a buyer
+   * double-clicking gets one new attempt, not two. A lock on the attempt alone
+   * does not do that: the second caller waits for the row it already chose, and
+   * then reads that one instead of the newer.
+   *
+   * What returns left to pay is read under that lock as well, because a return settles under it
+   * (issue #3886). An open attempt of another amount is refused here, never handed back.
    */
-  async openRetry(orderId: string): Promise<OpenRetryResult> {
+  async openRetry(orderId: string, terms: RetryTerms = {}): Promise<OpenRetryResult> {
     // command-coverage-ignore: opens a new payment attempt after a failure —
     // checkout retry mechanics; the order/payment status transition is audited in
     // the orders flow.
     await this.#assertOrderInScope(orderId);
     const em = this.emFactory();
     return em.transactional(async (tx) => {
+      await this.orderLock.lockPaymentRecorded(tx, orderId);
       const latest = await tx.findOne(
         Payment,
         { orderId },
-        { orderBy: { attemptNo: 'desc' }, lockMode: LockMode.PESSIMISTIC_WRITE },
+        { orderBy: { attemptNo: 'desc' }, lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true },
       );
       if (!latest) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'No payment exists for this order to retry.');
@@ -126,6 +142,11 @@ export class PaymentService {
           { orderId, paymentId: latest.id },
         );
       }
+      const due = (await terms.amountDue?.()) ?? null;
+      const amount = due === null ? latest.amount : String(due);
+      if (due !== null && due <= 0) throw notDue();
+      const outdated = latest.status === 'awaiting_payment' && compareDecimals(latest.amount, amount) !== 0;
+      if (outdated || (terms.atMost !== undefined && compareDecimals(amount, terms.atMost) > 0)) throw amountChanged();
       // Still open: hand back the attempt that exists rather than opening a
       // second one beside it. Two live attempts for one order is two provider
       // objects that can both settle.
@@ -135,7 +156,7 @@ export class PaymentService {
       const next = tx.create(Payment, {
         orderId,
         paymentMethodId: latest.paymentMethodId,
-        amount: latest.amount,
+        amount,
         currency: latest.currency,
         attemptNo: latest.attemptNo + 1,
       });

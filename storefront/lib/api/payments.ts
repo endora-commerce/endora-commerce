@@ -33,11 +33,13 @@ export interface PaymentRetryResult {
 export async function retryOrderPayment(
   sessionCookie: string,
   orderId: string,
+  shownAmount?: number,
 ): Promise<PaymentRetryResult> {
   const result = await apiMutate<PaymentRetryResult>({
     method: 'POST',
     path: `/api/v1/orders/${orderId}/payments/retry`,
     sessionCookie,
+    ...(shownAmount === undefined ? {} : { body: { shownAmount } }),
   });
   if (!result.data) {
     throw new Error('The payment retry returned no result.');

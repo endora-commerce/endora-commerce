@@ -77,7 +77,8 @@ vi.mock('../../lib/api/invoices', () => ({
   listMyOrderInvoices: async () => [],
   invoiceDownloadUrl: () => '#',
 }));
-vi.mock('../../lib/api/payments', () => ({ retryOrderPayment: refuse }));
+vi.mock('../../lib/api/payments', () => ({ retryOrderPayment: (...args: unknown[]) => retry(...args) }));
+const retry = vi.fn(async (..._args: unknown[]) => refuse());
 vi.mock('../../components/analytics/EcommerceTrackers', () => ({ PurchaseTracker: () => null }));
 
 const { default: OrderPage } = await import('../../app/(account)/orders/[id]/page');
@@ -136,15 +137,23 @@ describe('each known code reads in English and Polish', () => {
 });
 
 describe('the order page’s actions redirect with a code, never a sentence', () => {
-  async function run(name: string): Promise<string> {
+  async function run(name: string, fields: Record<string, string> = {}): Promise<string> {
     const action = actionsOf(await tree()).get(name);
     if (!action) throw new Error(`the order page hands no ${name}`);
-    return redirectOf(() => action(form({ id: order.id, body: 'Hello' }) as never));
+    return redirectOf(() => action(form({ id: order.id, body: 'Hello', ...fields }) as never));
   }
 
   it('cancel carries the API code it names', async () => {
     failure = new StorefrontApiError(409, 'ORDER_NOT_CANCELLABLE', 'Tego zamówienia nie można już anulować.');
     expect(await run('cancelOrderAction')).toBe(`/orders/${order.id}?error=ORDER_NOT_CANCELLABLE`);
+  });
+
+  it('pay again sends the amount its button named, when it named one (issue #3886)', async () => {
+    failure = new StorefrontApiError(409, 'PAYMENT_AMOUNT_CHANGED', 'The amount to pay has changed.');
+    expect(await run('retryPaymentAction', { shownAmount: '568.22' })).toBe(`/orders/${order.id}?error=PAYMENT_AMOUNT_CHANGED`);
+    expect(retry).toHaveBeenLastCalledWith(expect.anything(), order.id, 568.22);
+    await run('retryPaymentAction');
+    expect(retry).toHaveBeenLastCalledWith(expect.anything(), order.id, undefined);
   });
 
   it('pay again carries the payment-state code it names (issue #630)', async () => {
