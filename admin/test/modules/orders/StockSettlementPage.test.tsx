@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { StockSettlement, StockSettlementItem } from '@endora-commerce/contracts';
-import { ApiError } from '@endora-commerce/admin-kit/lib';
+import { StockSettlementSchema, type StockSettlement, type StockSettlementItem } from '@endora-commerce/contracts';
+import { ApiError, formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { BreadcrumbTrailContext, type PageCrumbTrail } from '@endora-commerce/admin-kit/components';
 import { renderWithI18n } from '../../helpers/render-with-i18n';
 import { adminSession, modulePresence, withSession } from '../../helpers/render-with-session';
@@ -398,6 +398,16 @@ describe('the stock settlement screen (issue #3898)', () => {
     renderPage();
     const asOf = await screen.findByText(new RegExp(fill('stockSettlement.asOf', { date: 'X' }).split('X')[0]!));
     expect(asOf.textContent).toMatch(/Jan 1, 2027.*12:00\sAM \(Pacific\/Kiritimati\)/);
+  });
+
+  it('shows the dates in the browser’s zone, unnamed, when an older server sends no time zone (issue #3964)', async () => {
+    const { timeZone: _omitted, ...older } = settlement();
+    expect(StockSettlementSchema.safeParse(older).success).toBe(true);
+    current = older;
+    renderPage();
+    const asOf = await screen.findByText(new RegExp(fill('stockSettlement.asOf', { date: 'X' }).split('X')[0]!));
+    expect(asOf.textContent).not.toMatch(/\(/);
+    expect(asOf.textContent).toContain(formatDateTime(older.asOf, 'en'));
   });
 
   it('reads the lines again once the apply ends, and says which the settlement left as they were', async () => {

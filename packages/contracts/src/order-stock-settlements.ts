@@ -102,9 +102,11 @@ export const StockSettlementSchema = z.object({
   /**
    * Issue #3964 — the shop's IANA time zone, in which the screen shows the moments above: a
    * settlement spans every channel, so it is `sales_channels.time_zone` read for the system-default
-   * channel, the default store's zone, or `Europe/Warsaw` when that cannot be read.
+   * channel, the default store's zone, or `Europe/Warsaw` when that cannot be read. Optional, so an
+   * answer from a server older than the field still parses; a reader without it shows the moments
+   * in the browser's zone, unnamed, as before.
    */
-  timeZone: z.string().min(1),
+  timeZone: z.string().min(1).optional(),
   /** Why the last apply batch failed; it rolled back, and applying again carries on. */
   lastError: z.string().nullable(),
   /** The preview's totals; `null` while it is being prepared. */
