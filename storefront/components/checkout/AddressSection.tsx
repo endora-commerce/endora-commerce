@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { BillingTaxIdInput } from './BillingTaxIdInput';
 import { CheckoutTextField } from './CheckoutTextField';
 import type { AddressSummary } from '../../lib/api/organization';
+import type { RegisteredBillingAddress } from '../../lib/checkout/registered-address';
 import { PayerBillingSection, useCheckoutPayer } from './CheckoutPayer';
 import { useTranslator } from '../../lib/i18n/translation-overrides';
 
@@ -16,6 +17,7 @@ import { useTranslator } from '../../lib/i18n/translation-overrides';
  * Field-name contract consumed by the checkout server action:
  *   - saved shipping → `deliveryAddressId`; new shipping → `delivery_*` inputs
  *   - saved billing  → `billingAddressId`;  new billing  → `billing_*` inputs
+ *   - the registered address → `billingRegisteredAddress`; the action reads the address itself
  *   - `billingSameAsShipping` checkbox (when checked, billing inputs omitted)
  * The action treats an empty/absent id as "create from the `*_` inputs".
  */
@@ -56,6 +58,8 @@ export interface AddressSectionProps {
   initialBillingCompanyName?: string | undefined;
   initialBillingTaxId?: string | undefined;
   preferredPayerBillingAddressId?: string | null;
+  /** Issue #3822 — the company's registered address, offered for billing but never chosen beforehand. */
+  registeredAddress?: RegisteredBillingAddress | null;
 }
 
 function defaultAddressId(
@@ -66,7 +70,7 @@ function defaultAddressId(
   return addresses[0]?.id;
 }
 
-function label(a: AddressSummary): string {
+function label(a: RegisteredBillingAddress): string {
   return `${a.recipientName} — ${a.street}, ${a.postalCode} ${a.city}, ${a.country}`;
 }
 
@@ -152,6 +156,7 @@ export function AddressSection({
   initialBillingCompanyName,
   initialBillingTaxId,
   preferredPayerBillingAddressId = null,
+  registeredAddress = null,
 }: AddressSectionProps): React.ReactNode {
   const t = useTranslator(locale);
   // `specs/182-related-payers/` FR-061 — with a payer chosen at checkout, billing is the
@@ -164,7 +169,8 @@ export function AddressSection({
   // When a distinct billing default is resolved, surface the billing block so
   // the default actually applies (otherwise keep the "same as shipping" default).
   const [billingSame, setBillingSame] = useState(initialBillingSame ?? !preferredBillingAddressId);
-  const [billingMode, setBillingMode] = useState<'saved' | 'new'>(
+  const registeredHintId = useId();
+  const [billingMode, setBillingMode] = useState<'saved' | 'registered' | 'new'>(
     billingAddresses.length > 0 ? 'saved' : 'new',
   );
   const deliveryDefaultId = defaultAddressId(deliveryAddresses, preferredShippingAddressId);
@@ -314,6 +320,18 @@ export function AddressSection({
               {t('checkout.address.useSaved')}
             </label>
           ) : null}
+          {registeredAddress ? (
+            <label>
+              <input
+                type="radio"
+                name="billingMode"
+                checked={billingMode === 'registered'}
+                onChange={() => setBillingMode('registered')}
+                aria-describedby={registeredHintId}
+              />{' '}
+              {t('checkout.address.useRegistered')}
+            </label>
+          ) : null}
           <label>
             <input
               type="radio"
@@ -332,6 +350,8 @@ export function AddressSection({
                 </option>
               ))}
             </select>
+          ) : billingMode === 'registered' && registeredAddress ? (
+            <input type="hidden" name="billingRegisteredAddress" value="1" />
           ) : (
             <NewAddressFields
               prefix="billing"
@@ -340,6 +360,14 @@ export function AddressSection({
               countries={countries}
             />
           )}
+          {registeredAddress ? (
+            <div id={registeredHintId} hidden={billingMode !== 'registered'}>
+              <p className="m-0">{label(registeredAddress)}</p>
+              <p className="b2b-auth__hint m-0">{t('checkout.address.registeredSaved')}</p>
+              {/* Read by the tax ID check, as a new address's country is. */}
+              {billingMode === 'registered' ? <input type="hidden" name="billing_country" value={registeredAddress.country} /> : null}
+            </div>
+          ) : null}
         </fieldset>
       ) : null}
     </>
