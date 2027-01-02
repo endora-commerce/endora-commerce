@@ -134,7 +134,7 @@ describe('delivery methods — order statuses by their names (#3976)', () => {
     const dialog = await openEdit('courier');
     expect(
       within(dialog).getByText(
-        'Stock, credit and the withdrawal period follow the sent, completed and cancelled statuses, so a status of your own does not trigger them.',
+        'Stock, credit and the withdrawal period follow the sent, completed and cancelled statuses, so a status of your own does not trigger them. To cancel an order, use the built-in Cancelled status: a status of your own does not release stock or credit, and the customer can still be asked to pay.',
       ),
     ).toBeInTheDocument();
   });
