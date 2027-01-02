@@ -627,6 +627,7 @@ describe('orders stock-settlement --apply (issue #3898) [integration]', () => {
       productNames: async () => new Map(),
       warehouseNames: async () => new Map(),
       consumeOnSent: async () => true,
+      shopTimeZone: async () => 'Europe/Warsaw',
     } as never);
     return { reads, sql, found };
   }
