@@ -16,7 +16,9 @@ import { DRAFT_NAME_SUFFIX, pullRequestTypes, readWorkflowJobs } from '../../hel
  * ## Why a skipped job also changes its name
  *
  * GitHub counts a job skipped by `if:` as **passed** for a required status
- * check. The results of a draft stay on its head commit, so a pull request
+ * check:
+ * https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks
+ * The results of a draft stay on its head commit, so a pull request
  * marked ready would be mergeable until its new runs appear. Under a name the
  * ruleset does not know, the required check is missing instead, and a missing
  * check blocks.
