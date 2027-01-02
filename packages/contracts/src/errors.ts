@@ -1824,6 +1824,10 @@ export const ERROR_CODES = {
    * marking it failed (token `mark_failed`); `details.orderId`, `paymentId`, `status`.
    */
   PAYMENT_ALREADY_PAID: 'PAYMENT_ALREADY_PAID',
+  /** 409 — the attempt already has a result, so an operator cannot close it (issue #3807; `details.orderId`, `paymentId`, `status`). */
+  PAYMENT_ATTEMPT_ENDED: 'PAYMENT_ATTEMPT_ENDED',
+  /** 409 — the attempt is of a method without a gateway, so there is nothing to close (issue #3807; `details.orderId`, `paymentId`). */
+  PAYMENT_ATTEMPT_NOT_AT_GATEWAY: 'PAYMENT_ATTEMPT_NOT_AT_GATEWAY',
   /** 409 — the payment was refunded, so it cannot be retried (`details.orderId`, `paymentId`, `status`). */
   PAYMENT_REFUNDED: 'PAYMENT_REFUNDED',
   /** 409 — the order is settled out of band, so there is nothing to retry (`details.orderId`, `paymentId`). */
@@ -1853,6 +1857,14 @@ export const ERROR_CODES = {
    * (`details.paymentMethodId`, `module`).
    */
   PAYMENT_METHOD_USAGE_UNKNOWN: 'PAYMENT_METHOD_USAGE_UNKNOWN',
+  /**
+   * 503 — issue #3976. The order statuses a payment or delivery method may name
+   * cannot be read, because `orders` does not answer: the status list
+   * (`GET /api/v1/admin/order-statuses`) is refused, and so is a method save
+   * that changes a status (`details.code` `change_status`, `details.field`).
+   * A save keeping every stored status passes.
+   */
+  ORDER_STATUSES_UNAVAILABLE: 'ORDER_STATUSES_UNAVAILABLE',
 
   // CRM — Sales Opportunities (`specs/143-crm-sales-opportunities/`,
   // `contracts/admin-api.md` §13). Each is declared by the `crm` module's

@@ -6,6 +6,7 @@ import {
   uuidSchema,
 } from './common.js';
 import { fulfilmentStrategySchema, type FulfilmentStrategy } from './inventory.js';
+import { openChoice } from './lenient-query.js';
 import { organizationRoleRefSchema } from './organization-roles.js';
 import { paginationSchema } from './pagination.js';
 import { SalesChannelOptionSchema } from './sales-channels.js';
@@ -2339,3 +2340,7 @@ export interface PersonalOrganizationCheckPort<EM = unknown> {
 export interface PersonalOrganizationReadPort {
   anyExists(): Promise<boolean>;
 }
+
+/** `GET /api/v1/organizations/mine/addresses` (issue #3744). */
+export const myAddressListQuerySchema = z.object({ kind: openChoice(['delivery', 'billing']) });
+export type MyAddressListQuery = z.infer<typeof myAddressListQuerySchema>;

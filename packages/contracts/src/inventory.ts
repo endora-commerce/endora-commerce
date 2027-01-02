@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
+import { lenientId, lenientIds, lenientInteger, lenientSwitch, lenientText, openChoice } from './lenient-query.js';
 import type { BulkImportReport } from './import-export.js';
 
 /**
@@ -1343,3 +1344,66 @@ export interface InventoryAvailabilityPort {
     salesChannelId: string,
   ): Promise<Map<string, { inStock: boolean; backorder?: true }>>;
 }
+
+// ---------------------------------------------------------------------------
+// Requests of the admin stock lists (issue #3744)
+// ---------------------------------------------------------------------------
+
+/** `GET /api/v1/admin/inventory/levels`. */
+export const stockLevelListQuerySchema = z.object({
+  productId: lenientId(),
+  warehouseId: lenientId(),
+  q: z.string().trim().describe('Part of a product name or SKU.').optional(),
+  low: lenientSwitch('1', 'true').describe('Only levels at or below their low-stock threshold.'),
+  out: lenientSwitch('1', 'true').describe('Only levels with nothing available.'),
+  page: lenientInteger({ min: 0 }).describe('The first page is 0.'),
+  pageSize: lenientInteger({ min: 1, max: 500 }),
+});
+export type StockLevelListQuery = z.infer<typeof stockLevelListQuerySchema>;
+
+/** `GET /api/v1/admin/inventory/legacy`. */
+export const legacyStockLevelListQuerySchema = z.object({
+  productId: lenientIds(),
+  /** An empty value is refused here: the route never read one as "no limit". */
+  limit: z.preprocess((value) => (value === '' ? Number.NaN : value), lenientInteger({ min: 1, max: 500 })).optional(),
+});
+export type LegacyStockLevelListQuery = z.infer<typeof legacyStockLevelListQuerySchema>;
+
+/** `GET /api/v1/admin/inventory/availability-notifications`. */
+export const availabilityNotificationListQuerySchema = z.object({
+  productId: lenientIds(),
+  status: openChoice(['queued', 'notified', 'cancelled']),
+  page: lenientInteger({ min: 0, unreadable: 0 }).describe('The first page is 0.'),
+  pageSize: lenientInteger({ min: 1, max: 200 }),
+});
+export type AvailabilityNotificationListQuery = z.infer<typeof availabilityNotificationListQuerySchema>;
+
+/** `PATCH /api/v1/admin/inventory/availability-notifications/:id`: a request can only be cancelled. */
+export const cancelAvailabilityNotificationRequestSchema = z.object({ status: z.literal('cancelled') });
+export type CancelAvailabilityNotificationRequest = z.infer<typeof cancelAvailabilityNotificationRequestSchema>;
+
+/** `GET /api/v1/admin/warehouses`. */
+export const warehouseListQuerySchema = z.object({
+  activeOnly: lenientSwitch('true'),
+  withTotals: z
+    .preprocess((value) => value !== 'false', z.boolean())
+    .describe('Whether each warehouse carries its stock totals. They are left out for `false` only.')
+    .optional(),
+  page: lenientInteger({ min: 0, unreadable: 0 }).describe('The first page is 0.'),
+  pageSize: lenientInteger({ min: 1, max: 200 }),
+});
+export type WarehouseListQuery = z.infer<typeof warehouseListQuerySchema>;
+
+/** `POST /api/v1/admin/inventory/import`: the file's text and the warehouse it is for. */
+export const stockCsvImportRequestSchema = z.object({
+  csv: z.string().min(1).describe('The file, with a `sku,onHand` header row.'),
+  warehouseId: z.preprocess((value) => (typeof value === 'number' ? String(value) : value), z.string().min(1)),
+});
+export type StockCsvImportRequest = z.infer<typeof stockCsvImportRequestSchema>;
+
+/** The query of `POST /api/v1/admin/inventory/import`. */
+export const stockCsvImportQuerySchema = z.object({
+  dryRun: lenientSwitch('true').describe('Checks the file and writes nothing.'),
+  fileName: lenientText().describe('The file name, for the audit entry.'),
+});
+export type StockCsvImportQuery = z.infer<typeof stockCsvImportQuerySchema>;

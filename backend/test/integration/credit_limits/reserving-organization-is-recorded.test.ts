@@ -171,4 +171,24 @@ describe('credit-limit reservations record the organization that drew them', () 
     expect(again.ok).toBe(false);
     expect(!again.ok && again.code).toBe('LIMIT_INSUFFICIENT');
   });
+
+  it('sums only what the branch drew in the currency of the limit it draws on now', async () => {
+    const em = h.em();
+    const euros = await makeRootOrg(em, 'CLR Head EUR');
+    const zlotys = await makeRootOrg(em, 'CLR Head PLN');
+    const branch = await makeRootOrg(em, 'CLR Branch two currencies');
+    await reparent(branch.id, euros.id);
+    for (const [head, currency] of [[euros, 'EUR'], [zlotys, 'PLN']] as const) {
+      await svc.grant({ organizationId: head.id, grantedAmount: 100, currency });
+      await setMode(head.id, 'independent_default');
+    }
+    const draw = async (amount: number, currency: string) =>
+      reserve({ organizationId: branch.id, orderId: await seedOrder(em, branch.id), amount, currency });
+    expect((await draw(80, 'EUR')).ok).toBe(true);
+
+    // The branch now draws on the other limit; the 80 EUR are still owed on the first one.
+    await reparent(branch.id, zlotys.id);
+    expect(await draw(70, 'PLN')).toMatchObject({ ok: true, availableAmountAfter: 30 });
+    expect(await draw(40, 'PLN')).toMatchObject({ ok: false, code: 'LIMIT_INSUFFICIENT', availableAmount: 30 });
+  });
 });

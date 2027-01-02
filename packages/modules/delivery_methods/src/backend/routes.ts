@@ -2,6 +2,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
+  adminOrderStatusListResponseSchema,
+  type AdminOrderStatusListResponse,
+  type OrderStatusDefinitionRecord,
   type SalesChannelOption,
   deliveryMethodUpsertSchema,
   type DeliveryMethodAdapterOption,
@@ -25,10 +28,6 @@ import {
 } from '@endora-commerce/platform/kernel';
 import type { ShippingAdapterRegistry } from './services/shipping-adapter-registry.js';
 import type { ShippingMethodEligibilityService } from './services/shipping-method-eligibility.js';
-import {
-  OrderStatusRegistryError,
-  type OrderStatusRegistry,
-} from './services/order-status-registry.port.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 import { getResolvedChannel, SalesChannel } from '@endora-commerce/platform/kernel';
 import {
@@ -79,8 +78,14 @@ export interface DeliveryMethodsAdminDeps {
   resolveAuditActor?: (request: FastifyRequest) => { actorAdminUserId: string | null };
   /** Feature 035 — validates `adapter` against the registered adapters. */
   registry?: ShippingAdapterRegistry;
-  /** Feature 035 — validates `statusOn*` references + powers /admin/order-statuses. */
-  orderStatusRegistry?: OrderStatusRegistry;
+  /**
+   * Issue #3976 — the shop's configured order statuses, as `orders` answers
+   * them; `null` while it cannot. Powers
+   * `/admin/delivery-methods/order-statuses` and checks the `statusOn…` a save
+   * names. Required: a method saved unchecked is how a status nobody has came
+   * to be stored.
+   */
+  orderStatuses: () => Promise<OrderStatusDefinitionRecord[] | null>;
   /**
    * Feature 075 — the FR-003 delete guard's count, asked of `shipments` because
    * the rows are its own. Required, not optional: a guard that can be left out
@@ -190,13 +195,43 @@ export async function registerDeliveryMethodsAdminRoutes(
     },
   );
 
-  // Note: `GET /api/v1/admin/order-statuses` is registered once by the
-  // payment-methods admin routes (same OrderStatusRegistry data); the admin
-  // delivery-methods page reuses that endpoint for its status selectors. Since
-  // this module took its own codes it is gated
-  // `requireAdminAny(['payment_methods:read', 'delivery_methods:read'])` — an
-  // any-of over the two editors' read codes, so whichever screen an operator
-  // may open, the shared status list opens with it.
+  /**
+   * The order statuses the form's `statusOn…` pickers offer (review of issue
+   * #3976): the shop's own, as `orders` configures them, with every name the
+   * operator gave, in lifecycle order — the same answer as `payment_methods`'
+   * `GET /api/v1/admin/order-statuses`.
+   *
+   * **This module's own route, on its own read code.** The form used to read
+   * `payment_methods`' list, so switching `payment_methods` off — which an
+   * operator may do independently — left this form with no statuses at all.
+   * `orders` cannot serve it in this module's place: it is non-deactivatable,
+   * and a locked module gating a route on two switchable modules' codes is the
+   * stranded screen D-173's foreign-gate sweep refuses (`locked-consumer`).
+   *
+   * 503 `ORDER_STATUSES_UNAVAILABLE` while `orders` cannot answer, so the form
+   * disables its pickers rather than offering a list it made up. Registered
+   * before the `:code` write, like the adapters above.
+   */
+  app.get(
+    '/api/v1/admin/delivery-methods/order-statuses',
+    {
+      preHandler: requireAdmin('delivery_methods:read'),
+      schema: { response: { 200: adminOrderStatusListResponseSchema } },
+    },
+    async (): Promise<AdminOrderStatusListResponse> => {
+      const statuses = await deps.orderStatuses();
+      if (statuses === null) {
+        throw new HttpError(
+          503,
+          ERROR_CODES.ORDER_STATUSES_UNAVAILABLE,
+          'The order statuses cannot be read right now. Try again later.',
+        );
+      }
+      return {
+        data: statuses.map(({ code, name, defaultName, isTerminal }) => ({ code, name, defaultName, isTerminal })),
+      };
+    },
+  );
 
   /**
    * The sales channels a method may be assigned to — the options of the form's
@@ -265,12 +300,10 @@ export async function registerDeliveryMethodsAdminRoutes(
           `Unknown shipping adapter "${body.adapter}". Register an adapter module first.`,
         );
       }
-      // Validate any explicitly-provided Order-status references (FR-008).
-      if (deps.orderStatusRegistry) {
-        for (const ref of [body.statusOnSuccess, body.statusOnFailure]) {
-          if (ref !== undefined) assertValidStatus(deps.orderStatusRegistry, ref);
-        }
-      }
+      // The order statuses the method may name (FR-008, issue #3976), read
+      // before the Command and checked inside it against the row it sees.
+      const statuses = await deps.orderStatuses();
+      const orderStatuses = statuses === null ? null : new Map(statuses.map((s) => [s.code, { isTerminal: s.isTerminal }]));
 
       // Before anything is written: every channel named must exist. An unknown
       // id used to surface as a foreign-key failure from the membership write —
@@ -285,6 +318,7 @@ export async function registerDeliveryMethodsAdminRoutes(
             code: request.params.code,
             body,
             existingId: existing?.id ?? null,
+            orderStatuses,
           },
           deps.countShipmentsForMethod,
         ),
@@ -341,17 +375,6 @@ export async function registerDeliveryMethodsAdminRoutes(
       return reply.status(204).send();
     },
   );
-}
-
-function assertValidStatus(registry: OrderStatusRegistry, ref: string): void {
-  try {
-    registry.assertValid(ref);
-  } catch (err) {
-    if (err instanceof OrderStatusRegistryError) {
-      throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, `Unknown order status "${ref}".`);
-    }
-    throw err;
-  }
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { AppLanguageContext } from '@endora-commerce/admin-kit/i18n';
@@ -52,8 +52,8 @@ function Screen({ crumbs, children }: { crumbs: readonly PageCrumb[]; children?:
   return <div>{children ?? 'screen'}</div>;
 }
 
-function renderAt(path: string, routes: ReactNode): void {
-  setMobileViewport(false);
+function renderAt(path: string, routes: ReactNode, mobile = false): void {
+  setMobileViewport(mobile);
   renderWithI18n(
     withSession(
       <AppLanguageContext.Provider value={{ language: 'en', setLanguage: () => {} }}>
@@ -164,5 +164,33 @@ describe('AppShell — a screen appends its own breadcrumb crumbs (issue #2629)'
     await act(async () => fireEvent.click(screen.getByText('next')));
     expect(screen.getByText('other')).toBeTruthy();
     expect(trail().map((crumb) => crumb.text)).not.toContain('Acme Sp. z o.o.');
+  });
+});
+
+/**
+ * Issue #4008 — on a phone the stylesheet cuts both crumbs with an ellipsis. The cut is CSS only: the
+ * link back is still named by the parent's full name, so it says where it leads, and the current crumb
+ * still holds the screen's full name.
+ */
+describe('AppShell — a crumb cut on a phone keeps its full name (issue #4008)', () => {
+  const PARENT = 'Zamówienia i rozliczenia magazynowe 2027';
+  const CURRENT = 'Stany zamówień wysłanych przed aktualizacją systemu magazynu';
+
+  it('names the link back and the current crumb in full', () => {
+    renderAt(
+      `/organizations/${ORG_ID}/relations`,
+      <Route
+        path="/organizations/:id/relations"
+        element={<Screen crumbs={[{ label: PARENT, href: `/organizations/${ORG_ID}` }, { label: CURRENT }]} />}
+      />,
+      true,
+    );
+    const bar = document.querySelector<HTMLElement>('.b2b-topbar__crumbs')!;
+    expect(within(bar).getByRole('link', { name: PARENT })).toHaveAttribute('href', `/organizations/${ORG_ID}`);
+    const current = within(bar).getByText(CURRENT);
+    expect(current).toHaveClass('crumb-cur');
+    expect(current.textContent).toBe(CURRENT);
+    // No shorter label stands in for either.
+    expect(bar.querySelectorAll('[aria-label], [title]')).toHaveLength(0);
   });
 });

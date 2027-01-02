@@ -278,7 +278,7 @@ export const manifest = defineModuleManifest({
     // No free database connection in time, at the same boundary.
     { code: 'DATABASE_BUSY' },
 
-    // T3 by D-122 — a noun with two claimants or none (8). Identical claimants
+    // T3 by D-122 — a noun with two claimants or none (9). Identical claimants
     // are the proof: `admin_users` and `customer_accounts` each own an account
     // with a password, `orders` and `returns` each own a state machine, and
     // `catalog` and `price_lists` both claim the noun "price".
@@ -292,6 +292,12 @@ export const manifest = defineModuleManifest({
     { code: 'IMPERSONATION_NOT_PERMITTED' },
     { code: 'INVALID_CREDENTIALS' },
     { code: 'INVALID_TRANSITION' },
+    // Issue #3976 — the order statuses a method may name cannot be read. Raised by
+    // `payment_methods` and `delivery_methods`, either of which may be installed
+    // without the other: two claimants, so it is homed here, where its sentence
+    // reaches an operator whichever of them is there. The noun's owner, `orders`,
+    // is the module whose absence it reports.
+    { code: 'ORDER_STATUSES_UNAVAILABLE', tokens: ['change_status'] },
     { code: 'PRICE_UNAVAILABLE' },
     { code: 'TERMS_VERSION_STALE' },
     { code: 'TOKEN_INVALID_OR_EXPIRED' },

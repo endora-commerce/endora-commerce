@@ -17,6 +17,7 @@ import {
 } from '@endora-commerce/contracts';
 import { TranslationProvider } from '@endora-commerce/admin-kit/i18n';
 import type { Bundle } from '@endora-commerce/admin-kit/i18n';
+import { formatDateTime } from '@endora-commerce/admin-kit/lib';
 import { RFQ_ID, rfqPayload, renderRfqDetail } from './rfq-reference-fixtures';
 
 const getSpy = vi.fn();
@@ -86,8 +87,6 @@ function trModule(language: Language, key: string, params: Record<string, string
   if (template === undefined) throw new Error(`missing ${language} key quote_requests ${key}`);
   return template.replace(/\{(\w+)\}/g, (_m, name: string) => String(params[name]));
 }
-const LOCALE: Record<Language, string> = { en: 'en-GB', pl: 'pl-PL' };
-
 function tr(language: Language, key: string, params: Record<string, string | number> = {}): string {
   const template = ENTRIES[language][`rfq.detail.history.${key}`];
   if (template === undefined) throw new Error(`missing ${language} key rfq.detail.history.${key}`);
@@ -99,10 +98,9 @@ function money(language: Language, n: number): string {
   return language === 'en' ? `PLN ${n}.00` : `${n},00 zł`;
 }
 
+/** A moment as the rest of the admin writes it: the kit's shared formatter, one format per language (issue #4005). */
 function dateTime(language: Language, iso: string): string {
-  return new Intl.DateTimeFormat(LOCALE[language], { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(iso),
-  );
+  return formatDateTime(iso, language);
 }
 
 // ---------------------------------------------------------------------------

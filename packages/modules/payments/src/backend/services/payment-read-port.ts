@@ -5,6 +5,9 @@ import { Payment } from '../entities/payment.entity.js';
 import { PaymentRefundRecord } from '../entities/payment-refund-record.entity.js';
 import { PAID_STATUSES } from './refund-evidence.js';
 
+/** On `providerDetails`: the payment arrived when the order was refunded or cancelled already (issue #3807). */
+export const RECEIVED_AFTER_KEY = 'receivedAfter';
+
 /**
  * The row-level read model `payments` publishes (feature 075, Phase P).
  *
@@ -80,6 +83,7 @@ export class PaymentReadService implements PaymentReadPort {
 }
 
 export function toPaymentRecord(payment: Payment): PaymentRecord {
+  const after = payment.providerDetails?.[RECEIVED_AFTER_KEY];
   return {
     id: payment.id,
     orderId: payment.orderId,
@@ -95,5 +99,6 @@ export function toPaymentRecord(payment: Payment): PaymentRecord {
     attemptNo: payment.attemptNo,
     createdAt: payment.createdAt,
     updatedAt: payment.updatedAt,
+    ...(after === 'refund' || after === 'cancellation' ? { receivedAfter: after } : {}),
   };
 }

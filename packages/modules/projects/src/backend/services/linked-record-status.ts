@@ -1,6 +1,5 @@
 import {
-  pickOperatorText,
-  type OrderStatusDefinitionRecord,
+  orderStatusName,
   type ProjectRecordKind,
   type TranslationLanguage,
 } from '@endora-commerce/contracts';
@@ -28,19 +27,12 @@ export interface LinkedRecordStatusNames {
   ): Promise<Map<string, string>>;
 }
 
-/**
- * An Order status's name: the operator's wording in `language` (exact, then a
- * regional variant — `de` reads `de-DE`), else the default name, else English,
- * else the code — `pickOperatorText`'s order (issue #2557).
- */
-function orderStatusName(definition: OrderStatusDefinitionRecord | null, code: string, language: string): string {
-  if (!definition) return code;
-  return pickOperatorText(definition.name, language, definition.defaultName) || code;
-}
-
 export function createLinkedRecordStatusNames(ports: LinkedRecordPorts): LinkedRecordStatusNames {
   const nameOf = async (kind: ProjectRecordKind, status: string, language: TranslationLanguage): Promise<string> => {
-    if (kind === 'order') return orderStatusName(await ports.orders.findStatusDefinition(status), status, language);
+    // An Order status's name as every admin screen gives it (`orderStatusName`,
+    // issue #3976): the operator's wording in `language`, a regional variant,
+    // the default name, English, any entry, the code.
+    if (kind === 'order') return orderStatusName(await ports.orders.findStatusDefinition(status), language, status);
     if (kind === 'quote_request') return ports.quoteRequests.statusName(status, language);
     return ports.opportunities.statusName(status, language);
   };

@@ -202,6 +202,10 @@ function readPort(
       calls.push(`findStatusDefinition:${code}`);
       return null;
     },
+    listStatusDefinitions: async () => {
+      calls.push('listStatusDefinitions');
+      return [];
+    },
     isTerminal: async () => false,
     listPurchasesOfProductForCustomer: async (customer, productId) => {
       calls.push(`listPurchasesOfProductForCustomer:${customer.customerAccountId}:${productId}`);

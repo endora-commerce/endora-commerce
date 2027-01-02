@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { isoDateTimeSchema, uuidSchema } from './common.js';
+import { customFieldFiltersQueryParamSchema } from './custom-fields.js';
+import { lenientChoice, lenientIds, lenientInteger } from './lenient-query.js';
 import { organizationRoleRefSchema } from './organization-roles.js';
 import { ExtensionAttributesSchema } from './schema-extensions.js';
 
@@ -309,3 +311,24 @@ export const onlineCustomerSchema = z.object({
   lastSeenAt: isoDateTimeSchema,
 });
 export type OnlineCustomer = z.infer<typeof onlineCustomerSchema>;
+
+// ---------------------------------------------------------------------------
+// Requests of the customer lists (issue #3744)
+// ---------------------------------------------------------------------------
+
+/** `GET /api/v1/admin/customers/:id/orders` and `GET /api/v1/me/customer/orders`. */
+export const customerOrderListQuerySchema = z.object({
+  page: lenientInteger({ min: 1, unreadable: 1 }).describe('The first page is 1.'),
+  pageSize: lenientInteger({ min: 1, max: 100, unreadable: 20, zero: 20 }),
+});
+export type CustomerOrderListQuery = z.infer<typeof customerOrderListQuerySchema>;
+
+/** `GET /api/v1/admin/customers`. */
+export const adminCustomerListQuerySchema = customerOrderListQuerySchema.extend({
+  q: z.string().optional(),
+  status: lenientChoice(['active', 'blocked', 'deleted']),
+  organizationId: lenientIds(),
+  customerGroupId: lenientIds(),
+  customFieldFilters: customFieldFiltersQueryParamSchema,
+});
+export type AdminCustomerListQuery = z.infer<typeof adminCustomerListQuerySchema>;

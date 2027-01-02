@@ -24,7 +24,6 @@ import {
   type OrderEventBus,
 } from '../../../../packages/modules/orders/dist/backend/services/order-service.js';
 import { PaymentAdapterRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/payment-adapter-registry.js';
-import { EnumOrderStatusRegistry } from '../../../../packages/modules/payment_methods/src/backend/services/order-status-registry.port.js';
 import { builtInPaymentAdapters } from '../../../../packages/modules/payments/src/backend/adapters/built-in-adapters.js';
 
 /**
@@ -179,7 +178,6 @@ describe('order placement — the basket of the order’s channel', () => {
         commandBus: orderPlacementCommandBus(h),
         neighbours: { ...neighbours, cartPlacementApply: forced },
         paymentAdapters: () => registry,
-        orderStatusRegistry: () => new EnumOrderStatusRegistry(),
       },
     );
 
