@@ -2632,7 +2632,9 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
     to: 'orders',
     reason:
       'Minted by issue #627 (#86) for deleting an order status orders are in. It was `409 ' +
-      'VALIDATION_FAILED`; the count now travels as `details.orderCount`.',
+      'VALIDATION_FAILED`; the count now travels as `details.orderCount`. Issue #3976 added the ' +
+      'token `methods` for a status payment or delivery methods move orders to: still raised by ' +
+      '`orders` alone, which asks the two modules through its own `orderStatusReferenceRegistry`.',
   },
   ORDER_INTAKE_LINES_REFUSED: {
     to: 'orders',
