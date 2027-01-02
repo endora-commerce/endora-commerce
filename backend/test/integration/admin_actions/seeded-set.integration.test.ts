@@ -83,7 +83,14 @@ describe('seeded action set (integration, v1)', () => {
     await orm.close(true);
   });
 
-  function buildService(perms: string[]): AdminActionsService {
+  /**
+   * `reach` is the reader's customer reach (issue #3964). A seeded action with
+   * `audience: 'all-customers'` (inventory's `stock-settlement`) is offered only
+   * to an administrator whose reach is `kind: 'all'`, so the cases that expect
+   * every declared action pass that reach, as `composition.ts` derives it from
+   * `orgConstraintFor()`. Without it the service serves no audience-bound action.
+   */
+  function buildService(perms: string[], reach?: { kind: 'all' | 'some' }): AdminActionsService {
     const i18nStub: Pick<I18nService, 'translate'> = {
       translate: async (
         moduleId: string,
@@ -107,11 +114,12 @@ describe('seeded action set (integration, v1)', () => {
           presenceState.presence(moduleId)?.operatorActivated ?? true,
         version: (): number => presenceState.presenceVersion(),
       },
+      ...(reach === undefined ? {} : { seesEveryCustomer: (): boolean => reach.kind === 'all' }),
     });
   }
 
   it('every (moduleId, actionId) pair from the seeded manifests is visible to a * admin', async () => {
-    const service = buildService(['*']);
+    const service = buildService(['*'], { kind: 'all' });
     const result = await service.listVisibleForOperator({
       language: 'en',
       adminUserId: 'admin',
@@ -144,7 +152,7 @@ describe('seeded action set (integration, v1)', () => {
     // lists and is silent about which modules those pairs belong to, so a
     // module whose actions all disappeared from the palette while another
     // module's grew would need the set below to say so.
-    const service = buildService(['*']);
+    const service = buildService(['*'], { kind: 'all' });
     const result = await service.listVisibleForOperator({
       language: 'en',
       adminUserId: 'admin',

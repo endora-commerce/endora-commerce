@@ -355,7 +355,7 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
       const res = await h.app.inject({ method: 'GET', url: `/api/v1/admin/admin-actions?language=${language}`, cookies });
       expect(res.statusCode, res.body).toBe(200);
       return (res.json() as { data: { data: Array<{ moduleId: string; actionId: string }> } }).data.data
-        .filter((action) => action.moduleId === 'orders')
+        .filter((action) => action.moduleId === 'inventory')
         .map((action) => action.actionId);
     };
     expect(await paletteIds(STOCK_ONLY)).toContain('stock-settlement');
@@ -378,7 +378,8 @@ describe('orders stock-settlement routes (issue #3898) [contract]', () => {
     ADMIN_COOKIES[cookie] = { adminUserId: rep.id };
     try {
       // Before the reach is restricted the entry is offered; once it is, the next read leaves it
-      // out, in every language the palette asks in, while the module's other entries stay.
+      // out, in every language the palette asks in, while inventory's other entries stay. The
+      // entry is `inventory`'s since issue #3997.
       await f.sql(`update "admin_users" set "admin_role_id" = ? where "id" = ?`, [
         (await em.findOneOrFail(AdminRole, { code: `settle_both_${run}` })).id,
         rep.id,

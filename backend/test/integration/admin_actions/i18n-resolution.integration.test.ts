@@ -113,7 +113,14 @@ describe('admin_actions i18n resolution (integration, real I18nService)', () => 
     await orm.close(true);
   });
 
-  function buildService(): AdminActionsService {
+  /**
+   * `reach` is the reader's customer reach (issue #3964): a seeded action with
+   * `audience: 'all-customers'` (inventory's `stock-settlement`) is served only
+   * to an administrator whose reach is `kind: 'all'`, so the cases that walk
+   * every declared action pass it, as `composition.ts` derives it from
+   * `orgConstraintFor()`.
+   */
+  function buildService(reach?: { kind: 'all' | 'some' }): AdminActionsService {
     const i18nService = new I18nService({ em: () => em });
     const permStub: Pick<PermissionService, 'listPermissions'> = {
       listPermissions: async (): Promise<string[]> => ['*'],
@@ -122,12 +129,13 @@ describe('admin_actions i18n resolution (integration, real I18nService)', () => 
       em: () => em,
       i18nService,
       permissionService: permStub as PermissionService,
+      ...(reach === undefined ? {} : { seesEveryCustomer: (): boolean => reach.kind === 'all' }),
     });
   }
 
   for (const language of ['en', 'pl'] as const) {
     it(`every seeded action resolves to a non-placeholder label in ${language}`, async () => {
-      const service = buildService();
+      const service = buildService({ kind: 'all' });
       const result = await service.listVisibleForOperator({
         language,
         adminUserId: 'admin',
@@ -148,7 +156,7 @@ describe('admin_actions i18n resolution (integration, real I18nService)', () => 
     });
 
     it(`every seeded action with a descriptionKey resolves to a non-placeholder description in ${language}`, async () => {
-      const service = buildService();
+      const service = buildService({ kind: 'all' });
       const result = await service.listVisibleForOperator({
         language,
         adminUserId: 'admin',
