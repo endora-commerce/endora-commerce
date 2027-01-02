@@ -648,10 +648,10 @@ export function createAttributeOptionCommand(
   attr: AttributeOptionCommandTarget,
   input: {
     value: string;
-    label?: Record<string, string>;
+    label?: Record<string, string> | undefined;
     labelDefault: string;
-    isDefault?: boolean;
-    sortOrder?: number;
+    isDefault?: boolean | undefined;
+    sortOrder?: number | undefined;
   },
 ): Command<AttributeOptionResult> {
   return {
@@ -716,10 +716,10 @@ export function updateAttributeOptionCommand(
   attr: AttributeOptionCommandTarget,
   optionId: string,
   input: {
-    label?: Record<string, string>;
-    labelDefault?: string;
-    isDefault?: boolean;
-    sortOrder?: number;
+    label?: Record<string, string> | undefined;
+    labelDefault?: string | undefined;
+    isDefault?: boolean | undefined;
+    sortOrder?: number | undefined;
   },
 ): Command<AttributeOptionResult> {
   return {

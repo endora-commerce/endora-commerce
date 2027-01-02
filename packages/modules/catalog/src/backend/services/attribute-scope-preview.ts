@@ -3,7 +3,7 @@ import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
   attributeScopeSet,
-  attributeValueTypeSchema,
+  type attributeScopeChangeQuerySchema,
   type AttributeScopeChangePreviewResponse,
   type AttributeValueType,
   type ScopeLevel,
@@ -61,28 +61,17 @@ export interface AttributeScopeInput {
   valueType: AttributeValueType;
 }
 
-/**
- * The requested scope: `scopable` `"true"` / `"false"` and `valueType` one of the attribute value
- * types; an absent parameter keeps the attribute's current one.
- */
-export function parseScopeChangeQuery(query: Record<string, unknown>, current: AttributeScopeInput): AttributeScopeInput {
-  const rawScopable = query['scopable'];
-  let scopable = current.scopable;
-  if (rawScopable === 'true') scopable = true;
-  else if (rawScopable === 'false') scopable = false;
-  else if (rawScopable !== undefined) {
-    throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, '"scopable" must be "true" or "false".', { field: 'scopable' });
+/** What the request asks for; `current` is the attribute's own scope, which a field left out keeps. */
+export function requestedScope(
+  requested: ReturnType<typeof attributeScopeChangeQuerySchema.safeParse>,
+  current: AttributeScopeInput,
+): AttributeScopeInput {
+  if (!requested.success) {
+    const [issue] = requested.error.issues;
+    throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, issue!.message, { field: String(issue!.path[0]) });
   }
-  const rawType = query['valueType'];
-  let valueType = current.valueType;
-  if (rawType !== undefined) {
-    const parsed = attributeValueTypeSchema.safeParse(rawType);
-    if (!parsed.success) {
-      throw new HttpError(400, ERROR_CODES.VALIDATION_FAILED, '"valueType" is not an attribute value type.', { field: 'valueType' });
-    }
-    valueType = parsed.data;
-  }
-  return { scopable, valueType };
+  const { scopable, valueType = current.valueType } = requested.data;
+  return { scopable: scopable === undefined ? current.scopable : scopable === 'true', valueType };
 }
 
 export class AttributeScopePreviewService {
@@ -92,13 +81,13 @@ export class AttributeScopePreviewService {
   ) {}
 
   /** Spec 202 (FR-031) — `visible` (over `"p"."id"`) counts the caller's visible products' overrides only. */
-  async preview(idOrKey: string, query: Record<string, unknown>, visible: ProductVisibilityClause): Promise<AttributeScopeChangePreview> {
+  async preview(idOrKey: string, requested: Parameters<typeof requestedScope>[0], visible: ProductVisibilityClause): Promise<AttributeScopeChangePreview> {
     // System attributes (`name`, `description`) are not rows: their scope is pinned and
     // has no preview, so they answer as an unknown attribute does.
     const attribute = await this.attributeRead.getByIdOrKey(idOrKey);
     if (!attribute) throw new HttpError(404, ERROR_CODES.NOT_FOUND, `Attribute "${idOrKey}" not found.`);
     const current: AttributeScopeInput = { scopable: attribute.scopable, valueType: attribute.valueType };
-    const next = parseScopeChangeQuery(query, current);
+    const next = requestedScope(requested, current);
     const slots = slotsOrphanedByScopeChange(attributeScopeSet(current), attributeScopeSet(next));
     if ((!slots.channel && !slots.channelLanguage) || visible === false) return { orphanedOverrides: 0, byChannel: [] };
 

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { attributeScopeChangePreviewResponseSchema } from '@endora-commerce/contracts';
+import { attributeScopeChangePreviewResponseSchema, attributeScopeChangeQuerySchema } from '@endora-commerce/contracts';
 import { HttpError } from '@endora-commerce/platform/http';
 import {
   AttributeScopePreviewService,
-  parseScopeChangeQuery,
+  requestedScope,
   slotsOrphanedByScopeChange,
 } from './attribute-scope-preview.js';
+
+const asked = (query: object) => attributeScopeChangeQuerySchema.safeParse(query);
 
 /**
  * Feature 163, Phase 9 (T071), on feature 174's one flag (R15) — the FR-090 preview of an
@@ -42,28 +44,28 @@ describe('slotsOrphanedByScopeChange (FR-090, 174 R15)', () => {
   });
 });
 
-describe('parseScopeChangeQuery', () => {
+describe('requestedScope', () => {
   const current = { scopable: true, valueType: 'string' as const };
 
   it('reads "true"/"false"; an absent flag keeps the current one', () => {
-    expect(parseScopeChangeQuery({ scopable: 'false' }, current)).toEqual({ scopable: false, valueType: 'string' });
-    expect(parseScopeChangeQuery({}, current)).toEqual(current);
+    expect(requestedScope(asked({ scopable: 'false' }), current)).toEqual({ scopable: false, valueType: 'string' });
+    expect(requestedScope(asked({}), current)).toEqual(current);
   });
 
   it('reads a requested value type; an absent one keeps the current type (T042)', () => {
-    expect(parseScopeChangeQuery({ valueType: 'number' }, current)).toEqual({ scopable: true, valueType: 'number' });
-    expect(parseScopeChangeQuery({ scopable: 'false', valueType: 'select' }, current)).toEqual({
+    expect(requestedScope(asked({ valueType: 'number' }), current)).toEqual({ scopable: true, valueType: 'number' });
+    expect(requestedScope(asked({ scopable: 'false', valueType: 'select' }), current)).toEqual({
       scopable: false,
       valueType: 'select',
     });
   });
 
   it('refuses anything else with VALIDATION_FAILED', () => {
-    expect(() => parseScopeChangeQuery({ scopable: 'yes' }, current)).toThrow(HttpError);
-    expect(() => parseScopeChangeQuery({ scopable: '1' }, current)).toThrow(
+    expect(() => requestedScope(asked({ scopable: 'yes' }), current)).toThrow(HttpError);
+    expect(() => requestedScope(asked({ scopable: '1' }), current)).toThrow(
       expect.objectContaining({ statusCode: 400, code: 'VALIDATION_FAILED' }),
     );
-    expect(() => parseScopeChangeQuery({ valueType: 'colour' }, current)).toThrow(
+    expect(() => requestedScope(asked({ valueType: 'colour' }), current)).toThrow(
       expect.objectContaining({ statusCode: 400, code: 'VALIDATION_FAILED', details: { field: 'valueType' } }),
     );
   });
@@ -89,7 +91,7 @@ describe('AttributeScopePreviewService.preview', () => {
   }
 
   it('answers 404 NOT_FOUND for an unknown attribute or a system one (not a row)', async () => {
-    await expect(service({ attribute: null }).preview('name', {}, null)).rejects.toMatchObject({
+    await expect(service({ attribute: null }).preview('name', asked({}), null)).rejects.toMatchObject({
       statusCode: 404,
       code: 'NOT_FOUND',
     });
@@ -97,9 +99,7 @@ describe('AttributeScopePreviewService.preview', () => {
 
   it('a widening answers 0 without reading the overrides', async () => {
     const sql: Array<{ sql: string; params: unknown[] }> = [];
-    const out = await service({ attribute: { key: 'color', scopable: false, valueType: 'string' }, sql }).preview('color', {
-      scopable: 'true',
-    }, null);
+    const out = await service({ attribute: { key: 'color', scopable: false, valueType: 'string' }, sql }).preview('color', asked({ scopable: 'true' }), null);
     expect(out).toEqual({ orphanedOverrides: 0, byChannel: [] });
     expect(sql).toHaveLength(0);
   });
@@ -113,7 +113,7 @@ describe('AttributeScopePreviewService.preview', () => {
         { channel_id: C2, n: '1' },
       ],
       sql,
-    }).preview('color', { scopable: 'false' }, null);
+    }).preview('color', asked({ scopable: 'false' }), null);
     expect(() => attributeScopeChangePreviewResponseSchema.parse({ data: out })).not.toThrow();
     expect(out).toEqual({
       orphanedOverrides: 4,
@@ -134,7 +134,7 @@ describe('AttributeScopePreviewService.preview', () => {
       attribute: { key: 'material', scopable: true, valueType: 'string' },
       rows: [{ channel_id: C1, n: '2' }],
       sql,
-    }).preview('material', { valueType: 'select' }, null);
+    }).preview('material', asked({ valueType: 'select' }), null);
     expect(out).toEqual({ orphanedOverrides: 2, byChannel: [{ channelId: C1, count: 2 }] });
     expect(sql).toHaveLength(1);
     expect(sql[0]!.sql).toMatch(/language_code is not null/);
@@ -146,7 +146,7 @@ describe('AttributeScopePreviewService.preview', () => {
       ['number', 'date'],
     ] as const) {
       const sql: Array<{ sql: string; params: unknown[] }> = [];
-      const out = await service({ attribute: { key: 'k', scopable: true, valueType: from }, sql }).preview('k', { valueType: to }, null);
+      const out = await service({ attribute: { key: 'k', scopable: true, valueType: from }, sql }).preview('k', asked({ valueType: to }), null);
       expect(out).toEqual({ orphanedOverrides: 0, byChannel: [] });
       expect(sql).toHaveLength(0);
     }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import {
-  lenientChoice, lenientId, lenientIds, lenientInteger, lenientLanguage, lenientQuantity, lenientSingleId, lenientSwitch, lenientText, openChoice,
+  lenientChoice, lenientChoices, lenientId, lenientIds, lenientInteger, lenientLanguage, lenientQuantity, lenientSingleId, lenientSwitch, lenientText, lenientTrimmed, openChoice,
 } from './lenient-query.js';
 
 /** Issue #3744: the values a hand-read query field took, and the form its schema publishes. */
@@ -80,5 +80,22 @@ describe('lenient query fields', () => {
       expect(published(field)).toMatchObject({ properties: { field: form } });
       expect(published(field)).not.toHaveProperty('required');
     }
+  });
+
+  it('a trimmed text has no blanks around it, and is given once', () => {
+    const field = lenientTrimmed(z.string().max(3));
+    for (const none of [undefined, '', '  ']) expect(read(field, none)).toBeUndefined();
+    expect(read(field, ' abc ')).toBe('abc');
+    for (const wrong of ['abcd', ['a', 'b']]) expect(read(field, wrong)).toBe('refused');
+    expect(published(field)).toMatchObject({ properties: { field: { type: 'string', maxLength: 3 } } });
+  });
+
+  it('of several choices, the known ones count', () => {
+    const field = lenientChoices(['a', 'b']);
+    expect(read(field, undefined)).toBeUndefined();
+    expect(read(field, 'a')).toEqual(['a']);
+    expect(read(field, ['a', 'x', 'b'])).toEqual(['a', 'b']);
+    for (const none of ['', 'x']) expect(read(field, none)).toEqual([]);
+    expect(published(field)).toMatchObject({ properties: { field: { type: 'array', items: { enum: ['a', 'b'] } } } });
   });
 });
