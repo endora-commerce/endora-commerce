@@ -164,11 +164,19 @@ pruned automatically.
 
 ### Service-worker updates
 
-Cache names are keyed by the build id. Set `NEXT_PUBLIC_BUILD_ID` (storefront)
-and `VITE_BUILD_ID` (admin) per deploy. The storefront SW does not `skipWaiting`
-on its own — `PwaRegister` shows a "new version available" prompt and only
-activates on the user's click, so an update never discards in-progress work.
-A new worker deletes everything an earlier one kept when it is activated.
+Cache names are keyed by the build id. The storefront registers its worker under
+`NEXT_PUBLIC_BUILD_ID` where the deployment sets one, and under the build id Next
+wrote at `next build` otherwise, so every deployment installs a new worker, which
+fetches the new offline page. Set `VITE_BUILD_ID` (admin) per deploy.
+
+A new storefront worker keeps the asset cache of the build before it, so a tab
+still open on that build goes on loading its scripts, and deletes every older
+cache. It takes over without reloading a page: a page of the new build needs
+nothing, and a tab of the build before shows a "new version available" prompt and
+reloads only on the visitor's click, so an update never discards in-progress work.
+Behind a worker registered before 0.119.0, whose pages reload when a new worker
+takes over, the new one waits until the visitor accepts the prompt or closes the
+shop's tabs.
 
 ### Pages kept for offline use
 
@@ -207,7 +215,8 @@ binaries is out of scope; the technical readiness is:
 2. In **Settings → PWA**, set identity + upload an icon, toggle caching/push,
    and choose whether order and quote status changes notify customers.
 3. Click **Generate VAPID keys** (or `POST /api/v1/admin/pwa/vapid/generate`).
-4. Set `NEXT_PUBLIC_BUILD_ID` / `VITE_BUILD_ID` in the deploy pipeline.
+4. Set `VITE_BUILD_ID` in the deploy pipeline (and `NEXT_PUBLIC_BUILD_ID` if the
+   storefront's worker should carry your own release label rather than Next's build id).
 5. Device-test install + push over HTTPS.
 
 ## When a customer is anonymised {#anonymised-customers}
