@@ -10,6 +10,7 @@ import type { CommandMiddlewareCompositionInput, CommandMiddlewareRegistry } fro
 import type { EntityExtensionLoaderRegistry } from './entity-extensions/registry.js';
 import type { FormRegistry } from './forms/registry.js';
 import { ErasureGrantRegistry, type ErasureDeclaration } from '../commands/erasure-grant.js';
+import { ErasurePassCompositionError, ErasurePassRegistry, type ErasurePassDeclaration } from './erasure-pass.js';
 import { BuyerSelfServiceGrantCompositionError, BuyerSelfServiceGrantRegistry } from '../commands/buyer-self-service-grant.js';
 import { BuyerSelfServiceCallGrantCompositionError, BuyerSelfServiceCallGrantRegistry } from '../commands/buyer-self-service-call-grant.js';
 import type { FormDeclarationsInput } from './forms/seal.js';
@@ -140,6 +141,7 @@ function alreadyNamesTheModule(error: unknown): boolean {
     error instanceof ForeignDecorationError ||
     error instanceof GuardSeamDecorationError ||
     error instanceof PackageDecorationNotOfferedError ||
+    error instanceof ErasurePassCompositionError ||
     error instanceof BuyerSelfServiceGrantCompositionError ||
     error instanceof BuyerSelfServiceCallGrantCompositionError
   );
@@ -303,6 +305,12 @@ export interface ComposeModulesOptions {
    * grants: a declared erasure then runs nowhere.
    */
   readonly erasureGrantRegistry?: ErasureGrantRegistry | undefined;
+  /**
+   * What the erasure passes are judged against (issue #3915):
+   * `erasurePassDeclarationsFrom(manifests)`, derived by the root. Omitted, no
+   * pass is judged.
+   */
+  readonly erasurePasses?: readonly ErasurePassDeclaration[] | undefined;
   /**
    * The buyer-self-service grant registry the root also handed its
    * `CommandBus` (`specs/189-command-middleware/` D-296.14). This call seals it
@@ -543,6 +551,10 @@ export function composeModules(
   );
   // 189 D-296.12 — one per composition, whether or not the root shares it with its bus.
   const erasureGrantRegistry = options.erasureGrantRegistry ?? new ErasureGrantRegistry();
+  // Issue #3915 — one per composition, registered so `_lifecycle` can run the
+  // passes of the modules that are off.
+  const erasurePassRegistry = new ErasurePassRegistry({ container: options.container });
+  registerValues(options.container, { erasurePassRegistry });
   // 189 D-296.14 — likewise, and sealed now: the declarations are the
   // manifests', known before any module registers, so a module's ask for a
   // grant is judged at the call and a foreign or undeclared one refuses here,
@@ -594,6 +606,7 @@ export function composeModules(
           : {}),
         ...(options.formRegistry ? { formRegistry: options.formRegistry } : {}),
         erasureGrantRegistry,
+        erasurePassRegistry,
         buyerSelfServiceGrantRegistry,
         buyerSelfServiceCallGrantRegistry,
         ...(options.policyRegistry ? { policyRegistry: options.policyRegistry } : {}),
@@ -752,6 +765,9 @@ export function composeModules(
   const erasureDeclarations: ErasureDeclaration[] = [...(options.formRegistry?.erasureDeclarations() ?? [])];
   erasureGrantRegistry.seal(erasureDeclarations);
 
+  // Issue #3915 — each erasure pass against its module's manifest.
+  erasurePassRegistry.seal({ declarations: options.erasurePasses, ownerOf: (name) => ownership.ownerOf(name) });
+
   // ---- Sealing the command-middleware registry (189 P1) -------------------
   //
   // After the hook seal, before the boot phase, for the hook seal's reasons —
@@ -898,6 +914,7 @@ export function composeModules(
         ...(options.formRegistry ? { formRegistry: options.formRegistry } : {}),
         // Sealed by now: a grant asked for here is judged at the call.
         erasureGrantRegistry,
+        erasurePassRegistry,
         buyerSelfServiceGrantRegistry,
         buyerSelfServiceCallGrantRegistry,
         ...(options.policyRegistry ? { policyRegistry: options.policyRegistry } : {}),

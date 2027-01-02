@@ -508,6 +508,7 @@
   "settlement.sum.missing.deduction_reason": "what the withheld amount is for",
   "settlement.sum.missing.payment_not_recorded": "what happens with the money",
   "settlement.sum.missing.nothing_done_earlier": "your confirmation that nothing was paid or issued earlier",
+  "settlement.sum.missing.seller_data": "the seller's VAT number (NIP) and company data in the invoice settings, which the debit note needs",
   "settlement.approvedFor": "Approved refund: {product}",
   "shipments.title": "Return shipments",
   "shipments.recordInbound": "Record inbound shipment",

@@ -335,8 +335,11 @@ describe('ModulesPage — the activation control lives here now (D-36a)', () => 
         },
       }),
     );
-    listed = [moduleItem({ id: 'settings', name: 'Settings' })];
-    presence = [presenceItem({ id: 'settings' })];
+    listed = [
+      moduleItem({ id: 'settings', name: 'Settings' }),
+      moduleItem({ id: 'organizations', name: 'Organizations' }),
+    ];
+    presence = [presenceItem({ id: 'settings' }), presenceItem({ id: 'organizations' })];
     await renderPage();
 
     await userEvent.click(
@@ -344,7 +347,36 @@ describe('ModulesPage — the activation control lives here now (D-36a)', () => 
     );
     await answerConfirm(true);
 
-    expect(await screen.findByText('blocked: Settings needs organizations')).toBeInTheDocument();
+    // Issue #3998 — by the names this screen shows, not by the ids in `details`.
+    expect(await screen.findByText('blocked: Settings needs Organizations')).toBeInTheDocument();
+  });
+
+  it('names the missing modules by name, and by id only when this screen knows no name (issue #3998)', async () => {
+    setModuleActivation.mockRejectedValueOnce(
+      new ApiError(409, {
+        error: {
+          code: 'MODULE_DEPENDENCIES_ABSENT',
+          message: 'Module "quotes" cannot be switched on while these modules it needs are absent: pricing, gone.',
+          details: { moduleId: 'quotes', missing: ['pricing', 'gone'] },
+          requestId: 'req_test',
+        },
+      }),
+    );
+    listed = [
+      moduleItem({ id: 'quotes', name: 'Quotes' }),
+      moduleItem({ id: 'pricing', name: 'Pricing' }),
+    ];
+    presence = [
+      presenceItem({ id: 'quotes', present: false, activated: false }),
+      presenceItem({ id: 'pricing' }),
+    ];
+    await renderPage();
+
+    await userEvent.click(
+      within(row('quotes')).getByRole('switch', { name: /platform.modules.activation.switchLabel/ }),
+    );
+
+    expect(await screen.findByText('missing: Quotes wants Pricing, gone')).toBeInTheDocument();
   });
 
   it('names the incumbent ERP connector when mutual exclusion refuses the flip (FR-006)', async () => {
@@ -358,17 +390,22 @@ describe('ModulesPage — the activation control lives here now (D-36a)', () => 
         },
       }),
     );
-    listed = [moduleItem({ id: 'comarch_xl', name: 'Comarch ERP XL' })];
-    presence = [presenceItem({ id: 'comarch_xl', present: false, activated: false })];
+    listed = [
+      moduleItem({ id: 'comarch_xl', name: 'Comarch ERP XL' }),
+      moduleItem({ id: 'erp_incumbent_fixture', name: 'Incumbent ERP' }),
+    ];
+    presence = [
+      presenceItem({ id: 'comarch_xl', present: false, activated: false }),
+      presenceItem({ id: 'erp_incumbent_fixture' }),
+    ];
     await renderPage();
 
     await userEvent.click(
       within(row('comarch_xl')).getByRole('switch', { name: /platform.modules.activation.switchLabel/ }),
     );
 
-    expect(
-      await screen.findByText('erp blocked: Comarch ERP XL vs erp_incumbent_fixture'),
-    ).toBeInTheDocument();
+    // Issue #3998 — the incumbent by the name this screen shows it under.
+    expect(await screen.findByText('erp blocked: Comarch ERP XL vs Incumbent ERP')).toBeInTheDocument();
   });
 
   it('names the incumbent PIM connector when mutual exclusion refuses the flip (FR-003)', async () => {
@@ -390,6 +427,7 @@ describe('ModulesPage — the activation control lives here now (D-36a)', () => 
       within(row('pim_unopim')).getByRole('switch', { name: /platform.modules.activation.switchLabel/ }),
     );
 
+    // The incumbent is not listed here, so its id is all there is to name it by.
     expect(
       await screen.findByText('pim blocked: UnoPim PIM vs pim_ergonode'),
     ).toBeInTheDocument();

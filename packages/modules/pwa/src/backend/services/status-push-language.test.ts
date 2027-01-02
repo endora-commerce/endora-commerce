@@ -34,6 +34,7 @@ describe('status push copy — the status label follows the operator-text order'
     code: 'shipment_sent',
     name: { 'en-US': 'Shipped', 'de-DE': 'Versendet' },
     defaultName: 'Wysłane',
+    isTerminal: false,
   };
 
   it('reads a name stored under a regional tag for the primary language', () => {

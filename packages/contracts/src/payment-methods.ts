@@ -28,12 +28,29 @@ export const paymentMethodNameSchema = z
   .refine((r) => Object.keys(r).length > 0, { message: 'name requires at least one entry' });
 export type PaymentMethodName = z.infer<typeof paymentMethodNameSchema>;
 
-/** One selectable Order-status option (from the OrderStatusRegistry port). */
+/**
+ * One order status a payment or delivery method may name —
+ * `GET /api/v1/admin/order-statuses` (issue #3976). The shop's configured
+ * statuses as `orders` answers them (`OrderReadPort.listStatusDefinitions`),
+ * with every name the operator gave: the reader picks its language
+ * (`orderStatusName`). The English `label` made from the code is gone.
+ */
 export const orderStatusOptionSchema = z.object({
   code: z.string().min(1).max(64),
-  label: z.string().min(1),
+  name: z.record(z.string(), z.string()),
+  defaultName: z.string(),
+  isTerminal: z.boolean(),
 });
 export type OrderStatusOption = z.infer<typeof orderStatusOptionSchema>;
+
+/**
+ * `GET /api/v1/admin/order-statuses` — every configured status, in lifecycle
+ * order. `503 ORDER_STATUSES_UNAVAILABLE` while `orders` cannot answer.
+ */
+export const adminOrderStatusListResponseSchema = z.object({
+  data: z.array(orderStatusOptionSchema),
+});
+export type AdminOrderStatusListResponse = z.infer<typeof adminOrderStatusListResponseSchema>;
 
 /**
  * Admin upsert body for a payment-method entry. `kind` is required (the core
@@ -352,8 +369,8 @@ export interface PaymentAdapter {
  * order's `paymentMethodSnapshot`, where the figure has to survive verbatim.
  *
  * The three `statusOn…` fields name **order statuses**, which are
- * admin-configurable, so they are `string` rather than a union — see
- * `OrderStatusRegistry` below for what validates them.
+ * admin-configurable, so they are `string` rather than a union — a save is
+ * checked against `OrderReadPort.listStatusDefinitions` (issue #3976).
  */
 export interface PaymentMethodRecord {
   id: string;
@@ -461,43 +478,3 @@ export interface PaymentAdapterRegistryPort {
   ownerOf(adapterKey: string): string | null;
 }
 
-/**
- * Container name: `paymentOrderStatusRegistry`. Owner: `payment_methods`.
- * Container name: `shippingOrderStatusRegistry`. Owner: `delivery_methods`.
- *
- * **One shape, two providers, and that is why the type is declared once.** Both
- * modules map an outcome onto an order status, and each registers its own
- * `EnumOrderStatusRegistry` under its own container name; the interface was
- * declared twice, in the same words, until feature 075's Phase P moved it here.
- * A consumer resolves whichever of the two names belongs to the outcome it is
- * mapping — `payments` the payment one, `shipments` the shipping one — and
- * neither name is a substitute for the other.
- *
- * `statusOnPending` / `statusOnSuccess` / `statusOnFailure` on a payment method
- * reference *order statuses*. This port answers which codes are nameable, and
- * consumers depend only on it — so the eventual admin-configurable registry
- * drops in with no change here.
- *
- * It deliberately does not touch the order: applying a status is done by the
- * caller, which already owns it (Principle I).
- *
- * **The absent-owner policy is honour, and the reason is that there is nothing
- * to skip** (issue #129). The option set is fixed at compile time, so the
- * registry holds no per-contributor state an operator's flip could invalidate.
- * The reads are guards, not surfaces: `payments` asks `has` before moving an
- * order into the status a settled payment names, so a skip would silently
- * leave a paid order in its old status and a throw would make a PSP webhook
- * retry forever. A status a live order is in has to stay nameable while the
- * module holding the table is off. `shipments` reads the shipping name the
- * same way and for the same reason, which is why **both** registrations are
- * ordinary `ctx.di.register` calls rather than gated ports: publication says
- * what the name promises, not whether a gate stands in front of it.
- */
-export interface OrderStatusRegistry {
-  /** The selectable order-status options (code + human label). */
-  list(): OrderStatusOption[];
-  /** True when `code` is a known order status. */
-  has(code: string): boolean;
-  /** Throws when `code` is not a known order status. */
-  assertValid(code: string): void;
-}

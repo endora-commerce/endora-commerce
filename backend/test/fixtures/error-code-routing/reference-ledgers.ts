@@ -2187,6 +2187,14 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'failed by the `receive_payment` ingress (token `mark_failed`). Both were `409 ' +
       'VALIDATION_FAILED` with an English literal; one state seen from two callers, so one code.',
   },
+  PAYMENT_ATTEMPT_ENDED: {
+    to: 'payments',
+    reason: 'Minted by issue #3807 for an operator who closes an attempt that is paid or failed already.',
+  },
+  PAYMENT_ATTEMPT_NOT_AT_GATEWAY: {
+    to: 'payments',
+    reason: 'Minted by issue #3807 for an operator who closes an attempt of a method without a gateway, such as a transfer.',
+  },
   PAYMENT_REFUNDED: {
     to: 'payments',
     reason:
@@ -2227,6 +2235,15 @@ export const MINTED_ERROR_CODES: MintedErrorCodes = {
       'Minted by issue #635 (#86) for the same guard when `payments` is switched off and the ' +
       'payments that may reference the method cannot be counted. It was `VALIDATION_FAILED`. ' +
       'The code names the method, not the absent module.',
+  },
+  ORDER_STATUSES_UNAVAILABLE: {
+    to: '_i18n',
+    reason:
+      'Minted by issue #3976 for the order-status list the payment and delivery method forms ' +
+      'read, and for a method save that changes a status, while `orders` cannot answer which ' +
+      'statuses the shop has. `payment_methods` and `delivery_methods` each raise it for their ' +
+      'own list and save, and either may be installed without the other, so it sits in the ' +
+      'platform block: its sentence has to reach an operator whichever of the two is there.',
   },
 
   // The shared PIM connector layer, minted together with the UnoPim connector by
@@ -5014,6 +5031,15 @@ export const PLATFORM_OWNED_ERROR_CODES: PlatformOwnedErrorCodes = {
       'a customer\'s behalf. The noun is that session, which no one module owns: `organizations` ' +
       'and `customers` raise it for the password and `mfa` for two-step verification, linked ' +
       'identities and an organization\'s two-step requirement — D-122\'s identical-claimants proof.',
+  },
+  ORDER_STATUSES_UNAVAILABLE: {
+    tier: 'T3',
+    reason:
+      'The order statuses a method may name cannot be read (issue #3976). Two identical ' +
+      'claimants — `payment_methods` and `delivery_methods` raise it about their own methods, ' +
+      'and either may be installed without the other — and the noun, the shop\'s order ' +
+      'statuses, is `orders`\', the module whose absence the code reports, so it cannot carry ' +
+      'the sentence either. D-122\'s identical-claimants proof.',
   },
   LINE_QUANTITY_EXCEEDED: {
     tier: 'T3',

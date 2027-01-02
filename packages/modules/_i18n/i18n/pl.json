@@ -1045,6 +1045,8 @@
   "errors.INVALID_TRANSITION.debit_note_not_pending": "Ta sprawa nie ma noty księgowej oczekującej na wystawienie.",
   "errors.INVALID_TRANSITION.delivery_refused_closed": "Ta sprawa jest zamknięta, więc oznaczenia odmowy przyjęcia przesyłki nie można już zmienić.",
   "errors.INVALID_TRANSITION.delivery_refused_frozen": "Sprawa jest rozliczona, więc oznaczenia odmowy przyjęcia przesyłki nie można już zmienić.",
+  "errors.ORDER_STATUSES_UNAVAILABLE": "Nie można teraz odczytać statusów zamówień. Spróbuj ponownie później.",
+  "errors.ORDER_STATUSES_UNAVAILABLE.change_status": "Nie można teraz odczytać statusów zamówień, więc nie można zmienić statusu zamówienia w tej metodzie. Zapisz ją z dotychczasowymi statusami albo spróbuj ponownie później.",
   "errors.MODULE_DISABLED": "Moduł \"{module}\" jest wyłączony, więc ta operacja została odrzucona. Sprawdź jego stan na ekranie Moduły.",
   "errors.NOT_FOUND": "Nie znaleziono zasobu.",
   "errors.ORDER_STALE": "Lista została zmieniona przez kogoś innego od czasu jej wczytania. Wczytaj ją ponownie i zmień kolejność jeszcze raz.",

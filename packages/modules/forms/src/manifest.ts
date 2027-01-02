@@ -124,9 +124,8 @@ export const manifest = defineModuleManifest({
   settings,
   // Constitution XVII — the operator's activation control.
   // `specs/conventions/module-activation.md` — keepsPersonalDataWhileOff: the anonymisation
-  // subscriber and the maintenance reconciliation are gated by presence, so an erasure that falls
-  // due while this module is off waits for its next pass after it is switched on again,
-  // and the switch-off confirmation says so.
+  // subscriber and the maintenance tick are gated by presence, so while this module is off the
+  // platform's daily job runs its erasure pass (`ctx.erasurePass`, issue #3915).
   activation: {
     settingCode: 'forms.enabled',
     default: true,

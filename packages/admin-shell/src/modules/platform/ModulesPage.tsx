@@ -35,6 +35,7 @@ import {
   groupModuleRows,
   isPlatformAvailable,
   MODULE_STATUS_FILTERS,
+  moduleNameOf,
   moduleSectionsOf,
   statusFilterCounts,
   type ActivationKind,
@@ -194,6 +195,7 @@ export function ModulesPage(): ReactNode {
   );
 
   const rowsById = useMemo(() => new Map(rows.map((row) => [row.item.id, row])), [rows]);
+  const nameOf = useCallback((moduleId: string): string => moduleNameOf(rowsById, moduleId), [rowsById]);
   const sections = useMemo(() => moduleSectionsOf(registry, NAV_SECTION_HEADINGS), [registry]);
   const counts = useMemo(() => statusFilterCounts(rows), [rows]);
   const shown = useMemo(() => filterModuleRows(rows, query, statuses), [query, rows, statuses]);
@@ -352,6 +354,7 @@ export function ModulesPage(): ReactNode {
                   showDashboard={showDashboard}
                   canActivate={canActivate}
                   blockedReason={blockedReasonOf(row.presence, rowsById, t)}
+                  nameOf={nameOf}
                   columnCount={columnCount}
                   expanded={expanded.has(row.item.id)}
                   onToggleExpanded={toggleExpanded}
@@ -393,6 +396,7 @@ function ModuleTableRows({
   showDashboard,
   canActivate,
   blockedReason,
+  nameOf,
   columnCount,
   expanded,
   onToggleExpanded,
@@ -404,6 +408,7 @@ function ModuleTableRows({
   showDashboard: boolean;
   canActivate: boolean;
   blockedReason: string | null;
+  nameOf: (moduleId: string) => string;
   columnCount: number;
   expanded: boolean;
   onToggleExpanded: (moduleId: string) => void;
@@ -466,6 +471,7 @@ function ModuleTableRows({
             lockedReason={lockedReason}
             canActivate={canActivate}
             blockedReason={blockedReason}
+            nameOf={nameOf}
             t={t}
             onError={onError}
           />
@@ -534,10 +540,11 @@ function ModuleTableRows({
                 </p>
               )}
               {item.dependencies.length > 0 && (
-                // The ids are data: they stay outside the translated sentence.
+                // The modules are data: they stay outside the translated
+                // sentence, named as their own rows name them (issue #3998).
                 <p>
                   {t('platform.modules.details.dependencies')}{' '}
-                  <span className="font-mono text-xs">{item.dependencies.join(', ')}</span>
+                  <span>{item.dependencies.map(nameOf).join(', ')}</span>
                 </p>
               )}
             </div>
@@ -564,6 +571,7 @@ function ActivationCell({
   lockedReason,
   canActivate,
   blockedReason,
+  nameOf,
   t,
   onError,
 }: {
@@ -573,6 +581,7 @@ function ActivationCell({
   lockedReason: string | null;
   canActivate: boolean;
   blockedReason: string | null;
+  nameOf: (moduleId: string) => string;
   t: Translate;
   onError: (message: string) => void;
 }): ReactNode {
@@ -617,6 +626,7 @@ function ActivationCell({
           canActivate ? (blockedReason ?? undefined) : t('platform.modules.activation.noPermission')
         }
         keepsPersonalDataWhileOff={item.keepsPersonalDataWhileOff === true}
+        nameOf={nameOf}
       />
       {/* Said beside the switch as well as by it: the switch's own description is
           for a screen reader and a tooltip, and a touch screen has neither. */}

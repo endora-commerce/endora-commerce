@@ -30,6 +30,13 @@ updates:
       # On a 0.x line a minor is a breaking release: Puck 0.24 is a
       # migration of every CMS and e-mail builder component (#2179), done
       # on purpose, not by a weekly bump. Patches of 0.23 still arrive.
+      # No 0.24 for now (#2327): since 0.24.1 Puck depends on
+      # `@puckeditor/cli` at `latest`, and that tag points at a canary, so
+      # every install would take whatever it is that day. We move to the
+      # first release that pins that dependency or drops it. To check, run
+      # `npm view @puckeditor/core@latest 'dependencies.@puckeditor/cli'`:
+      # while it prints `latest`, leave Puck where it is. Then compare the
+      # two versions with `admin/test/puck/compare-versions.tsx`.
       - dependency-name: "@puckeditor/core"
         update-types:
           - version-update:semver-minor

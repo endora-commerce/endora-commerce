@@ -361,6 +361,27 @@ export const orderAmountDueSchema = z.object({
 });
 export type OrderAmountDue = z.infer<typeof orderAmountDueSchema>;
 
+/**
+ * Issue #3807 — an order that more than one payment paid, or that was paid after its refund or its
+ * cancellation (`receivedAfter`: then `paid` is what came in since, and nothing of it is due): `paid` is what those payments came to, `due`
+ * what the order comes to after its returns, and `owed` what is still to be given back of the rest.
+ * What a return lowered is `OrderAmountDue.overpaid`, never counted here as well.
+ */
+export const orderSecondPaymentSchema = z.object({
+  paid: z.number().finite().positive(),
+  due: z.number().finite().nonnegative(),
+  /** Absent once everything was given back, through a payment or by hand. */
+  owed: z.number().finite().positive().optional(),
+  /** How much of the rest an operator recorded as given back by hand; absent when it is nothing. */
+  returnedOutside: z.number().finite().positive().optional(),
+  receivedAfter: z.enum(['refund', 'cancellation']).optional(),
+  /** The records of the order, as `OrderAmountDue.overpaymentReturns` lists them. */
+  returns: z
+    .array(z.object({ id: uuidSchema, amount: z.number().finite().positive(), returnedOn: calendarDateSchema }))
+    .optional(),
+});
+export type OrderSecondPayment = z.infer<typeof orderSecondPaymentSchema>;
+
 export const orderSchema = z.object({
   id: uuidSchema,
   /**
@@ -469,6 +490,8 @@ export const orderSchema = z.object({
    * order, for its buyer and for the admin. `total` stays what the order came to.
    */
   amountDue: orderAmountDueSchema.optional(),
+  /** Issue #3807 — present when more than one payment paid the order and there is something to say of it. Admin replies only. */
+  secondPayment: orderSecondPaymentSchema.optional(),
   /** Issue #3765 — on an order with no recorded payment: money a provider reported that matched no amount due, oldest first. Admin replies only. */
   unmatchedPayments: z.array(unmatchedPaymentSchema).optional(),
   currency: z.string().length(3),
@@ -1546,13 +1569,10 @@ export type AdminOrderPreviewResponse = z.infer<typeof adminOrderPreviewResponse
 // --- Comments --------------------------------------------------------------
 
 /**
- * Feature 162 — an author-less **system note** the platform writes into an
- * Order's comments: custom-field values that could not be carried into the
- * Order from the record it was created from. Internal, never notifying, and
- * never listed to the buyer. The comment's `body` is an English fallback; a
- * reader renders the note in its own language from this shape.
+ * Feature 162 — the system note naming custom-field values that could not be
+ * carried into the Order from the record it was created from.
  */
-export const orderCommentSystemNoteSchema = z.object({
+export const orderCommentCarrySkipNoteSchema = z.object({
   kind: z.literal('custom_field_carry_skipped'),
   source: z.object({
     entityType: z.enum(['quote_request', 'opportunity']),
@@ -1562,6 +1582,48 @@ export const orderCommentSystemNoteSchema = z.object({
   }),
   skipped: z.array(customFieldCarrySkipSchema).min(1),
 });
+export type OrderCommentCarrySkipNote = z.infer<typeof orderCommentCarrySkipNoteSchema>;
+
+/**
+ * Issue #3976 — the system note `orders` writes when a payment or a shipment
+ * asked for the status its method names ({@link OrderCommandPort.applyStatus}
+ * with `source: 'payment' | 'shipment'`) and the order could not be moved there:
+ * the status does not exist (`unknown_status`), or the configured lifecycle
+ * does not lead there from where the order is (`not_permitted`). Written once
+ * per order, source, target and current status, and never for an order already
+ * further on. `method` is the method as the order recorded it at placement.
+ */
+export const orderCommentAutomaticStatusNoteSchema = z.object({
+  kind: z.literal('automatic_status_not_applied'),
+  source: z.enum(['payment', 'shipment']),
+  refusal: z.enum(['unknown_status', 'not_permitted']),
+  /** The status the method names. */
+  to: z.string(),
+  /** The status the order stays in. */
+  from: z.string(),
+  method: z
+    .object({
+      code: z.string(),
+      /** The name in the order's language. */
+      name: z.string(),
+      /** Its name in every language of the order's channel, where the order recorded them. */
+      names: z.record(z.string(), z.string()).optional(),
+    })
+    .nullable(),
+});
+export type OrderCommentAutomaticStatusNote = z.infer<typeof orderCommentAutomaticStatusNoteSchema>;
+
+/**
+ * Feature 162 — an author-less **system note** the platform writes into an
+ * Order's comments. Internal, never notifying, and never listed to the buyer.
+ * The comment's `body` is an English fallback; a reader renders the note in its
+ * own language from this shape, and falls back to `body` for a `kind` it has no
+ * sentence for.
+ */
+export const orderCommentSystemNoteSchema = z.discriminatedUnion('kind', [
+  orderCommentCarrySkipNoteSchema,
+  orderCommentAutomaticStatusNoteSchema,
+]);
 export type OrderCommentSystemNote = z.infer<typeof orderCommentSystemNoteSchema>;
 
 export const orderCommentSchema = z.object({
@@ -1968,6 +2030,15 @@ export interface OrderReadPort {
    */
   findStatusDefinition(code: string): Promise<OrderStatusDefinitionRecord | null>;
   /**
+   * Every configured status, in lifecycle order (the operator's `weight`, as
+   * the admin status screen lists them). Issue #3976: published for
+   * `payment_methods` and `delivery_methods`, which offer and check their
+   * `statusOn…` settings against the shop's own statuses — a status the shop
+   * added included, a seeded status the shop deleted not. `order_statuses` is
+   * global configuration, so the answer is the same in every tenant context.
+   */
+  listStatusDefinitions(): Promise<OrderStatusDefinitionRecord[]>;
+  /**
    * Whether an order's current status is terminal, per the configured graph
    * (`specs/186-aggregate-ports/`: moved here from the removed
    * `orderTransitionPort`, a read on a write port).
@@ -2043,6 +2114,8 @@ export interface OrderStatusDefinitionRecord {
   /** Operator-supplied names keyed by language (`en`, `pl`, …). */
   name: Record<string, string>;
   defaultName: string;
+  /** No transition leaves it (issue #3976) — `completed`, `cancelled` and any the shop marks so. */
+  isTerminal: boolean;
 }
 
 /** The admin order list's filter set. Page and page size are required. */
@@ -2535,9 +2608,17 @@ export interface OrderCommandPort {
    * **Refusals are outcomes, not exceptions** — `not_found`, `unknown_status`,
    * `not_permitted`, `vetoed` — and `already_there` records nothing, because
    * callers answer payment and shipment providers, which retry a non-2xx
-   * forever. A refusal writes and audits nothing. `to` is any non-empty code
+   * forever. A refusal moves and audits nothing. `to` is any non-empty code
    * — a method's configured status may not match the admin route's pattern —
    * and one no status has is `unknown_status`, never a thrown 422.
+   *
+   * One refusal leaves a trace (issue #3976): with `options.source` `payment`
+   * or `shipment`, an `unknown_status` or `not_permitted` that leaves the order
+   * behind writes an internal system note on the order
+   * ({@link orderCommentAutomaticStatusNoteSchema}) — once per order, source,
+   * target and current status, and not for an order whose status is terminal
+   * or that the configured lifecycle reaches from `to`. A note that cannot be
+   * written is logged and the outcome answered all the same.
    */
   applyStatus(
     id: string,
@@ -2790,6 +2871,8 @@ export interface OrderLineReader {
  */
 export interface OrderAmountDueReadPort {
   findByOrderId(orderId: string): Promise<OrderAmountDue | null>;
+  /** Issue #3807 — what is said of an order that more than one payment paid; `null` for any other. */
+  findSecondPayment(orderId: string): Promise<OrderSecondPayment | null>;
 }
 
 /**

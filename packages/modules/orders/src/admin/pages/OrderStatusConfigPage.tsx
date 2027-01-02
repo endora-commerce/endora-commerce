@@ -5,7 +5,7 @@ import { ApiError, apiClient, statusBadgeStyle } from '@endora-commerce/admin-ki
 import { Alert, AlertDescription, Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, Input, Label, PageHeader, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@endora-commerce/admin-kit/ui';
 import { ModalDialog, StatusTransitionGraph, useConfirmDialog } from '@endora-commerce/admin-kit/components';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
-import { orderStatusName } from '../lib/status-name.js';
+import { orderStatusName } from '@endora-commerce/contracts';
 import { ORDER_STATUS_DEFAULT_COLOR } from '@endora-commerce/contracts';
 import { StatusColorPicker } from '../components/StatusColorPicker.js';
 

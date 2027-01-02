@@ -40,10 +40,11 @@ describe('GET /api/v1/admin/audit-log/recent-activity — the request language (
       recentActivityCatalog: {} as RecentActivityCatalog,
       recentActivityVisibility: {} as RecentActivityVisibility,
       requireAdmin,
+      resolveAdminContext: () => ({ adminUserId: 'admin-1' }),
     });
 
     const response = await app.inject({ method: 'GET', url: '/api/v1/admin/audit-log/recent-activity?limit=3' });
     expect(response.statusCode).toBe(200);
-    expect(inputs).toEqual([{ limit: 3, language: 'de' }]);
+    expect(inputs).toEqual([{ limit: 3, language: 'de', reader: { adminUserId: 'admin-1' } }]);
   });
 });

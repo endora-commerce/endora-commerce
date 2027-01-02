@@ -20,7 +20,9 @@ import type { PolicyRegistry } from '../kernel/policies/registry.js';
 import type { CommandBus } from '../commands/command-bus.js';
 import { startCommandOutboxDrain } from '../commands/outbox/drain-worker.js';
 import { PostgresOutboxStore } from '../commands/outbox/store.js';
+import type { ErasurePassRegistry } from '../kernel/erasure-pass.js';
 import type { RecordMergeRuntime } from '../kernel/merge/runtime.js';
+import { startErasureWhileOff } from './erasure-while-off-worker.js';
 import { registerApiDescriptionRoutes } from './routes.api-description.js';
 import { registerPlatformInfoRoutes } from '../http/platform-info.js';
 import type { RequireAdminFactory } from '../kernel/ports/require-admin.js';
@@ -120,6 +122,8 @@ export interface LifecycleCradle {
    * a root that composes the merge mechanism; read only when it did.
    */
   readonly recordMergeRuntime?: RecordMergeRuntime;
+  /** The composition's erasure passes (issue #3915), registered by the composer. */
+  readonly erasurePassRegistry: ErasurePassRegistry;
 }
 
 /**
@@ -168,6 +172,25 @@ async function startRecordMergeRunner(ctx: ModuleContext, app: FastifyInstance):
   const runtime = cradle.recordMergeRuntime as RecordMergeRuntime;
   await runtime.startWorker({
     processRunsWorkers: cradle.processRunsWorkers === true,
+    attach: (worker) => ctx.worker(worker, { logger: app.log }),
+    onClose: (close) => {
+      app.addHook('onClose', close);
+    },
+  });
+}
+
+/**
+ * Start the daily erasure for modules that are off (issue #3915) where this
+ * process runs workers. `_lifecycle` for the outbox drain's reason: it is never
+ * off itself, so the clock does not stop with the module it runs for.
+ */
+async function startErasurePasses(ctx: ModuleContext, app: FastifyInstance): Promise<void> {
+  const cradle = ctx.cradle<LifecycleCradle>();
+  if (!('processRunsWorkers' in cradle) || !('moduleQueueRedis' in cradle)) return;
+  await startErasureWhileOff({
+    passes: cradle.erasurePassRegistry,
+    processRunsWorkers: cradle.processRunsWorkers === true,
+    moduleQueueRedis: cradle.moduleQueueRedis,
     attach: (worker) => ctx.worker(worker, { logger: app.log }),
     onClose: (close) => {
       app.addHook('onClose', close);
@@ -296,6 +319,7 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.routes(async (app) => {
     await startOutboxDrain(ctx, app);
     await startRecordMergeRunner(ctx, app);
+    await startErasurePasses(ctx, app);
   });
 
   ctx.ungatedRoutes(

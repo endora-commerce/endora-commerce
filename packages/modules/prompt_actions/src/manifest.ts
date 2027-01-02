@@ -125,7 +125,9 @@ export const manifest = defineModuleManifest({
   // `auth` owns the `requireAdmin` port and `admin_roles` owns
   // `permissionService`; both are resolved from the container, so both are
   // real dependencies of this module rather than of its composition root.
-  dependencies: ['_i18n', '_lifecycle', 'admin_roles', 'auth', 'credentials', 'settings'],
+  // `audit_logs` owns `auditReferenceRegistry`, through which a prompt titles
+  // its own row on the dashboard's Recent activity card (issue #2585).
+  dependencies: ['_i18n', '_lifecycle', 'admin_roles', 'audit_logs', 'auth', 'credentials', 'settings'],
   settings,
   // Feature 074 (Constitution XVII) — a control this module never had, so the
   // module was governed by the platform axis alone. `backend.ts` explains why
