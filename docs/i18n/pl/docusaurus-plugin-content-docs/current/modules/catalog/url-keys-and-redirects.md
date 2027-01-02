@@ -338,6 +338,7 @@ ma tam inny produkt. Dlatego najpierw zapisz wolny `urlKey` dla tego kanału alb
 własny wpis w dzienniku audytu. Każde inne pole kanału, na którym produktu nie ma, jest nadal odrzucane
 z `SCOPE_INVALID`, podobnie jak klucz dla kanału, który nie istnieje, albo języka, którego kanał nie
 oferuje. Import CSV produktów przyjmuje klucze tylko dla kanałów, na których produkt jest.
+Klucz zapisany dla produktu, który nigdy nie trafi do kanału, pozostaje tam zajęty, dopóki obsługa go nie usunie.
 
 **Nie jest wykonywane sprawdzenie kompletności** przy zapisie z integracji; ostrzeżenia operatora o
 brakujących nazwach i kluczach w zakresie to funkcja edytora.
