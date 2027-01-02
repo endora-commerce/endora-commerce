@@ -5888,6 +5888,15 @@
         }
       }
     },
+    "/api/v1/admin/orders/{id}/payments/{paymentId}/refund-anomalies/{anomalyId}/check": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/admin/orders/{id}/refund-mark": {
       "delete": {
         "responses": {

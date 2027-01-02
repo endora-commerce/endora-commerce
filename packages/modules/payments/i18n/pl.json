@@ -25,5 +25,20 @@
   "orderPayments.outside.paid": "Zamówienie jest oznaczone jako opłacone.",
   "orderPayments.outside.paidOn": "Zamówienie oznaczono jako opłacone {date}.",
   "orderPayments.outside.refunded": "Zamówienie jest oznaczone jako zwrócone.",
-  "orderPayments.outside.refundedOn": "Zamówienie oznaczono jako zwrócone {date}."
+  "orderPayments.outside.refundedOn": "Zamówienie oznaczono jako zwrócone {date}.",
+  "orderPayments.refundAnomaly.title": "Próba nr {attempt}: sprawdź zwrot u operatora płatności",
+  "orderPayments.refundAnomaly.reason.amount_precision_exceeded": "Operator zgłosił zwrot z więcej niż dwoma miejscami po przecinku. Nie został zapisany w płatności.",
+  "orderPayments.refundAnomaly.reason.refunded_more_than_paid": "Operator zgłosił, że zwrócono więcej, niż zapłacono. Kwota została zapisana tak, jak ją zgłosił.",
+  "orderPayments.refundAnomaly.reason.refund_failed_after_issue": "Operator przyjął zwrot, a potem zgłosił, że się nie powiódł. Klient mógł nie dostać pieniędzy.",
+  "orderPayments.refundAnomaly.reason.refund_amount_missing": "Operator zgłosił zwrot bez podania kwoty.",
+  "orderPayments.refundAnomaly.reason.other": "Operator zgłosił zwrot, którego nie dało się obsłużyć automatycznie.",
+  "orderPayments.refundAnomaly.amount": "Zgłoszona kwota zwrotu: {amount}",
+  "orderPayments.refundAnomaly.reference": "Numer zwrotu u operatora: {reference}",
+  "orderPayments.refundAnomaly.reportedAt": "Zgłoszono {date}",
+  "orderPayments.refundAnomaly.whatToDo": "Porównaj zwroty tej płatności z panelem operatora i popraw to, co się różni. Potem oznacz jako sprawdzone.",
+  "orderPayments.refundAnomaly.check": "Oznacz jako sprawdzone",
+  "orderPayments.refundAnomaly.checkFailed": "Nie udało się oznaczyć jako sprawdzone. Spróbuj ponownie.",
+  "notifications.refundAnomaly.title": "Zwrot zgłoszony przez operatora płatności wymaga sprawdzenia",
+  "notifications.refundAnomaly.body": "Porównaj płatność w zamówieniu z panelem operatora, a potem oznacz jako sprawdzone.",
+  "orderPayments.refundAnomaly.checked": "Zwrot z próby nr {attempt} oznaczono jako sprawdzony."
 }

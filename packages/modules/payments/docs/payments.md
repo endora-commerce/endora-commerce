@@ -28,6 +28,7 @@ Three admin routes, gated on this module's own permission codes:
 | --- | --- | --- |
 | `GET /api/v1/admin/orders/:id/payments` | `payments:read` | Full payment history for one order, including each attempt's provider payload |
 | `POST /api/v1/admin/orders/:id/payments/retry` | `payments:write` | Opens the next `Payment` attempt on an order |
+| `POST /api/v1/admin/orders/:id/payments/:paymentId/refund-anomalies/:anomalyId/check` | `payments:write` | Marks [a refund to check](#refund-anomalies) as checked |
 | `POST /api/v1/payments/receive` | `payments:write` | The `receive_payment` settlement ingress: declares a payment succeeded or failed |
 
 The pair is deliberate. Reading an order's payment history is support and
@@ -181,10 +182,41 @@ settlement — through its webhook, with the cumulative refunded amount, and the
 payment records it. An amount with more than two decimal places is **refused,
 not rounded**: the payment's refunded amount and status stay as they were, the
 refusal is logged with the payment, the order, the reported amount and the
-gateway's refund reference, and the payment is marked for manual attention
-(`providerDetails.refundAnomaly` in the payment history). The webhook is still
-acknowledged, so the gateway does not deliver it again; an operator checks the
-refund with the gateway and settles it by hand.
+gateway's refund reference, and the staff are asked to check it, as below. The
+webhook is still acknowledged, so the gateway does not deliver it again; an
+operator checks the refund with the gateway and settles it by hand.
+
+### Refunds that somebody has to check {#refund-anomalies}
+
+Some reported refunds cannot simply be booked. Each of them is kept on the
+payment and shown as a warning above the payments in the order's *Payment & invoices* tab:
+what was reported, when, and what to do. Administrators with `payments:read`
+also get an entry in the bell that opens that tab. There is no filter for them
+in the order list: the list belongs to another module, which would have to ask
+for the payments of every order it shows.
+
+| `reason` | What happened | What the payment records |
+| --- | --- | --- |
+| `amount_precision_exceeded` | The reported amount has more than two decimal places | Nothing |
+| `refunded_more_than_paid` | The provider reports more refunded than the payment took | The amount as reported |
+| `refund_failed_after_issue` | The provider accepted a refund and then reported that it failed | Up to the gateway module |
+| `refund_amount_missing` | A refund was reported without its amount | Up to the gateway module |
+
+Compare the refunds with the provider's panel, correct what differs, then press
+**Mark as checked** (`payments:write`). The warning goes; the report stays on
+the payment with the time it was checked, and the audit log says who did it. It
+changes no amount and no status.
+
+**For a gateway module.** Write the report under `REFUND_ANOMALY_KEY`
+(`refundAnomaly`) with `paymentReferencePort.mergeProviderDetails`, or in the
+`providerDetails` of `receivePaymentPort.reflectRefund`. Its shape is
+`refundAnomalyReportSchema` of `@endora-commerce/contracts`. Only `reason` is
+required, and any text is allowed: one the panel does not know gets a general
+sentence. Give `externalRefundId`, `reportedRefundedAmount` or `reportedAt` as
+well, so that a notification sent twice is taken for one report. Every report is
+kept in `refundAnomalies`, oldest first, the last twenty; `refundAnomaly` is the
+latest. A module that writes that list itself loses nothing either: new entries
+are added to those the payment keeps.
 
 ### What a refund may ask for
 

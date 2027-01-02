@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type {
   AdminI18nTranslatePort,
+  AdminNotificationRecordPort,
   TransactionalEmailSender,
   CustomerAccountReadPort,
   EmailDefaultsRegistryPort,
@@ -23,7 +24,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { CommandBus } from '@endora-commerce/platform/commands';
 import type { EventBus } from '@endora-commerce/platform/events';
 import type { ModuleContext } from '@endora-commerce/platform/kernel';
-import { lazyPort } from '@endora-commerce/platform/kernel';
+import { effectiveState, lazyPort } from '@endora-commerce/platform/kernel';
 import { withSystemScope } from '@endora-commerce/platform/tenancy';
 import type { OrganizationReadPort } from '@endora-commerce/platform/kernel';
 import type { RequireAdminFactory, SettingsReadPort } from '@endora-commerce/platform/kernel';
@@ -37,6 +38,8 @@ import {
   type PaymentEventBus,
 } from './services/receive-payment-handler.js';
 import { PaymentService } from './services/payment-service.js';
+import { RefundAnomalyCheckService } from './services/refund-anomaly-check.js';
+import { RefundAnomalyNotifier } from './services/refund-anomaly-notifier.js';
 import { PaymentRetryService } from './services/payment-retry-service.js';
 import { PaymentRefundRouteReadService } from './services/payment-refund-route-read-port.js';
 import { PaymentRefundRecordReadService } from './services/payment-refund-record-read-port.js';
@@ -233,6 +236,14 @@ export function registerModule(ctx: ModuleContext): void {
    * already made for the same idempotency key. The bus is read per call, as
    * `credit_limits` reads it.
    */
+  const refundAnomalyNotifier = new RefundAnomalyNotifier(
+    () =>
+      effectiveState.isPresent('admin_notifications')
+        ? lazyPort<AdminNotificationRecordPort>(ctx, 'adminNotificationRecordPort')
+        : null,
+    ctx.log,
+  );
+
   const statementReasonErasure = ctx.erasureGrant(PAYMENT_ERASE_STATEMENT_REASON_ACTION);
   ctx.di.providePort<PaymentRefundPort>(
     'paymentRefundPort',
@@ -347,7 +358,7 @@ export function registerModule(ctx: ModuleContext): void {
   ctx.di.providePort<PaymentReferencePort>(
     'paymentReferencePort',
     ctx
-      .asFunction(({ emFactory }: PaymentsCradle) => new PaymentReferenceService(emFactory))
+      .asFunction(({ emFactory }: PaymentsCradle) => new PaymentReferenceService(emFactory, refundAnomalyNotifier))
       .singleton(),
   );
 
@@ -424,6 +435,7 @@ export function registerModule(ctx: ModuleContext): void {
             ctx.log,
             eventBus as PaymentEventBus,
             lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort'),
+            refundAnomalyNotifier,
           ),
       )
       .singleton(),
@@ -464,6 +476,10 @@ export function registerModule(ctx: ModuleContext): void {
       // stopping the routes (D-40).
       receiveHandler: lazyPort<ReceivePaymentHandler>(ctx, 'receivePaymentHandler'),
       paymentService: lazyPort<PaymentService>(ctx, 'paymentService'),
+      refundAnomalyCheck: new RefundAnomalyCheckService(
+        lazyPort<OrderReadPort>(ctx, 'orderReadPort'),
+        () => ctx.cradle<PaymentsCradle>().commandBus,
+      ),
     });
     await registerPaymentsCustomerRoutes(app, {
       requireCustomer: (req, reply) => ctx.cradle<PaymentsCradle>().requireCustomer(req, reply),

@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import {
   ERROR_CODES,
@@ -9,6 +10,7 @@ import {
   roundHalfUp,
   settlementMismatchesOf,
   type ReceivePayment,
+  type RefundAnomaly,
   type ReceivePaymentSettlementMismatch,
 } from '@endora-commerce/contracts';
 import type {
@@ -21,6 +23,8 @@ import type { EventBase, EventBus } from '@endora-commerce/platform/events';
 import { HttpError } from '@endora-commerce/platform/http';
 import { rethrowIfModuleDisabled } from '@endora-commerce/platform/kernel';
 import { Payment } from '../entities/payment.entity.js';
+import { reportRefundAnomaly, withRefundAnomalies } from '../domain/refund-anomalies.js';
+import type { RefundAnomalyAnnouncer } from './refund-anomaly-notifier.js';
 import { paymentsErrorCodes } from '../../manifest.js';
 /**
  * The one cross-module type this handler names, and the seam feature 075 kept
@@ -179,6 +183,13 @@ function mismatchesKept(details: Record<string, unknown> | null | undefined): Re
   );
 }
 
+/** A settlement's details take the place of the attempt's; what it keeps of its anomalies stays. Answers the new ones. */
+function settledDetails(payment: Payment, details: Record<string, unknown>): readonly RefundAnomaly[] {
+  const written = withRefundAnomalies(payment.providerDetails, details);
+  payment.providerDetails = { ...mismatchesKept(payment.providerDetails), ...written.details };
+  return written.added;
+}
+
 /** Whether the attempt already carries this very difference (a repeated notification). */
 function sameDifference(
   recorded: unknown,
@@ -291,6 +302,8 @@ export class ReceivePaymentHandler {
     private readonly events?: PaymentEventBus,
     /** Issue #3757 — what is left to pay once a return lowered it. Read before the settlement transaction. */
     private readonly orderAmountDue?: OrderAmountDueReadPort,
+    /** Issue #4036 — tells the staff of a refund that somebody has to check. */
+    private readonly refundAnomalies?: RefundAnomalyAnnouncer,
   ) {}
 
   async receive(input: ReceivePayment): Promise<ReceivePaymentResult> {
@@ -308,7 +321,7 @@ export class ReceivePaymentHandler {
     const due = await this.#amountDue(input);
     const em = this.emFactory();
     const result = await em.transactional(async (tx) => {
-      const payment = await this.resolvePayment(tx, input);
+      const payment = await this.resolvePayment(tx, input, LockMode.PESSIMISTIC_WRITE);
       if (!payment) {
         throw new HttpError(404, ERROR_CODES.NOT_FOUND, 'Payment not found for the given reference.');
       }
@@ -394,6 +407,7 @@ export class ReceivePaymentHandler {
       // `if (order)` guards this replaces described — and a published record
       // otherwise, so the lifecycle status below is read rather than reachable.
       let applied: Awaited<ReturnType<OrderPaymentStatusApplyPort['applyPaymentStatus']>> = null;
+      let anomalies: readonly RefundAnomaly[] = [];
 
       if (input.outcome === 'success') {
         payment.status = 'paid';
@@ -405,7 +419,7 @@ export class ReceivePaymentHandler {
         if (input.externalReference !== undefined) {
           payment.externalReference = input.externalReference ?? null;
         }
-        if (input.providerDetails) payment.providerDetails = { ...mismatchesKept(payment.providerDetails), ...input.providerDetails };
+        if (input.providerDetails) anomalies = settledDetails(payment, input.providerDetails);
         applied = await this.orderPaymentStatus.applyPaymentStatus(tx, {
           orderId: payment.orderId,
           paymentStatus: 'paid',
@@ -416,7 +430,7 @@ export class ReceivePaymentHandler {
       } else {
         payment.status = 'failed';
         payment.failureReason = input.failureReason ?? null;
-        if (input.providerDetails) payment.providerDetails = { ...mismatchesKept(payment.providerDetails), ...input.providerDetails };
+        if (input.providerDetails) anomalies = settledDetails(payment, input.providerDetails);
         // Feature 085 (FR-001) — the decline is recorded on the money axis
         // too. The lifecycle status alone could not say it: the method's
         // `status_on_failure` is operator-configurable, so two orders sitting
@@ -454,6 +468,7 @@ export class ReceivePaymentHandler {
         refused,
         owesEffects: applied?.owesEffects ?? false,
         mismatch: null as ReceivePaymentSettlementMismatch | null,
+        anomalies,
       };
     });
 
@@ -482,6 +497,8 @@ export class ReceivePaymentHandler {
         settlementMismatch: result.mismatch,
       };
     }
+
+    if ('anomalies' in result) await this.refundAnomalies?.announce(result.payment, result.anomalies ?? []);
 
     if (result.refused) {
       this.log.warn(
@@ -671,19 +688,16 @@ export class ReceivePaymentHandler {
       // which the gateway redelivers, and every delivery would be refused again.
       if (!hasAtMostTwoDecimals(input.refundedAmount)) {
         const reported = decimalText(input.refundedAmount);
-        payment.providerDetails = {
-          ...(payment.providerDetails ?? {}),
-          refundAnomaly: {
-            reason: 'amount_precision_exceeded',
-            reportedRefundedAmount: reported,
-            currency: input.currency,
-            fullyRefunded: input.fullyRefunded,
-            externalRefundId: input.externalRefundId ?? null,
-            reportedAt: new Date().toISOString(),
-          },
-        };
+        const written = reportRefundAnomaly(payment.providerDetails, {
+          reason: 'amount_precision_exceeded',
+          reportedRefundedAmount: reported,
+          currency: input.currency,
+          fullyRefunded: input.fullyRefunded,
+          externalRefundId: input.externalRefundId ?? null,
+        });
+        payment.providerDetails = { ...(payment.providerDetails ?? {}), ...written.details };
         await tx.flush();
-        return { payment, changed: false, holdsTheOrder: false, refused: reported as string | null };
+        return { payment, changed: false, holdsTheOrder: false, refused: reported as string | null, anomalies: written.added };
       }
 
       // Exact on its decimal digits (issue #417); `toFixed(2)` rounded the double.
@@ -697,14 +711,29 @@ export class ReceivePaymentHandler {
 
       payment.refundedAmount = newRefunded;
       payment.status = nextStatus;
+      const reportedByGateway = withRefundAnomalies(payment.providerDetails, input.providerDetails ?? {});
       payment.providerDetails = {
         ...(payment.providerDetails ?? {}),
-        ...(input.providerDetails ?? {}),
+        ...reportedByGateway.details,
         // Stamp the refund time only when the total actually moved, so a
         // re-delivered webhook does not bump the recorded refund timestamp.
         ...(changed ? { refundedAt: new Date().toISOString() } : {}),
         ...(input.externalRefundId ? { refundReference: input.externalRefundId } : {}),
       };
+
+      // Issue #4036 — booked as the gateway reports it, because that money left; but no attempt can
+      // give back more than it took, so somebody has to compare it with the provider.
+      const tooMuch =
+        compareDecimals(newRefunded, payment.amount) > 0
+          ? reportRefundAnomaly(payment.providerDetails, {
+              reason: 'refunded_more_than_paid',
+              reportedRefundedAmount: newRefunded,
+              currency: input.currency,
+              fullyRefunded: input.fullyRefunded,
+              externalRefundId: input.externalRefundId ?? null,
+            })
+          : null;
+      if (tooMuch) payment.providerDetails = { ...payment.providerDetails, ...tooMuch.details };
 
       // Only a full refund flips the order's payment status; a partial refund is
       // tracked on the payment while the order stays 'paid'. The port is
@@ -732,10 +761,18 @@ export class ReceivePaymentHandler {
       }
 
       await tx.flush();
-      return { payment, changed, holdsTheOrder, refused: null as string | null };
+      return {
+        payment,
+        changed,
+        holdsTheOrder,
+        refused: null as string | null,
+        anomalies: [...reportedByGateway.added, ...(tooMuch?.added ?? [])],
+      };
     });
 
     if (!result) return null;
+
+    await this.refundAnomalies?.announce(result.payment, result.anomalies);
 
     if (result.refused !== null) {
       this.log.warn(
@@ -796,9 +833,11 @@ export class ReceivePaymentHandler {
     tx: EntityManager,
     input: { paymentId?: string; orderId?: string; externalReference?: string },
   ): Promise<Payment | null> {
-    if (input.paymentId) return tx.findOne(Payment, { id: input.paymentId });
+    // Held to the commit: a check of an anomaly and a second report write the same details.
+    const lockMode = LockMode.PESSIMISTIC_WRITE;
+    if (input.paymentId) return tx.findOne(Payment, { id: input.paymentId }, { lockMode });
     if (input.externalReference) {
-      const byRef = await tx.findOne(Payment, { externalReference: input.externalReference });
+      const byRef = await tx.findOne(Payment, { externalReference: input.externalReference }, { lockMode });
       if (byRef) return byRef;
     }
     if (input.orderId) {
@@ -806,7 +845,7 @@ export class ReceivePaymentHandler {
       return tx.findOne(
         Payment,
         { orderId: input.orderId, status: { $in: ['paid', 'partially_refunded', 'refunded'] } },
-        { orderBy: { attemptNo: 'desc' } },
+        { orderBy: { attemptNo: 'desc' }, lockMode },
       );
     }
     return null;
@@ -828,18 +867,25 @@ export class ReceivePaymentHandler {
   private async resolvePayment(
     tx: EntityManager,
     input: ReceivePayment,
+    /**
+     * Given inside the settlement transaction: the payment is locked before the order is, as a refund
+     * locks them, so two notifications of one payment take turns and never wait for each other.
+     */
+    lock?: LockMode.PESSIMISTIC_WRITE,
   ): Promise<Payment | null> {
+    const options = lock === undefined ? {} : { lockMode: lock };
     if (input.paymentId) {
-      return tx.findOne(Payment, { id: input.paymentId });
+      return tx.findOne(Payment, { id: input.paymentId }, options);
     }
     if (input.orderId && input.externalReference) {
-      const byRef = await tx.findOne(Payment, {
-        orderId: input.orderId,
-        externalReference: input.externalReference,
-      });
+      const byRef = await tx.findOne(
+        Payment,
+        { orderId: input.orderId, externalReference: input.externalReference },
+        options,
+      );
       if (byRef) return byRef;
       // Fall back to the most recent open attempt for the order.
-      return tx.findOne(Payment, { orderId: input.orderId }, { orderBy: { attemptNo: 'desc' } });
+      return tx.findOne(Payment, { orderId: input.orderId }, { orderBy: { attemptNo: 'desc' }, ...options });
     }
     return null;
   }

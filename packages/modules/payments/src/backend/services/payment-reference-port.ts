@@ -1,6 +1,9 @@
+import { LockMode } from '@mikro-orm/core';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import type { PaymentReferencePort } from '@endora-commerce/contracts';
 import { Payment } from '../entities/payment.entity.js';
+import { withRefundAnomalies } from '../domain/refund-anomalies.js';
+import type { RefundAnomalyAnnouncer } from './refund-anomaly-notifier.js';
 import { isUuidShape } from '@endora-commerce/contracts';
 
 /**
@@ -22,7 +25,11 @@ import { isUuidShape } from '@endora-commerce/contracts';
  * settlement, and that is audited in the payments/orders flow.
  */
 export class PaymentReferenceService implements PaymentReferencePort {
-  constructor(private readonly emFactory: () => EntityManager) {}
+  constructor(
+    private readonly emFactory: () => EntityManager,
+    /** Issue #4036 — tells the staff of a refund that somebody has to check. */
+    private readonly refundAnomalies?: RefundAnomalyAnnouncer,
+  ) {}
 
   async stampExternalReference(paymentId: string, externalReference: string): Promise<boolean> {
     // Records the provider's own identifier for an attempt so its later event
@@ -48,12 +55,18 @@ export class PaymentReferenceService implements PaymentReferencePort {
     // command-coverage-ignore: records what the provider said about an attempt
     // so a later provider event can act on it; provider-integration
     // bookkeeping, exactly as the reference stamp above.
-    const em = this.emFactory();
     if (!isUuidShape(paymentId)) return false;
-    const payment = await em.findOne(Payment, { id: paymentId });
-    if (!payment) return false;
-    payment.providerDetails = { ...(payment.providerDetails ?? {}), ...patch };
-    await em.flush();
+    const written = await this.emFactory().transactional(async (em) => {
+      // Locked: a second writer of these details must not lay its older copy over this one.
+      const payment = await em.findOne(Payment, { id: paymentId }, { lockMode: LockMode.PESSIMISTIC_WRITE });
+      if (!payment) return null;
+      const { details, added } = withRefundAnomalies(payment.providerDetails, patch);
+      payment.providerDetails = { ...(payment.providerDetails ?? {}), ...details };
+      await em.flush();
+      return { payment, added };
+    });
+    if (written === null) return false;
+    await this.refundAnomalies?.announce(written.payment, written.added);
     return true;
   }
 

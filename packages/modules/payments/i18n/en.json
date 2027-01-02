@@ -25,5 +25,20 @@
   "orderPayments.outside.paid": "The order is marked as paid.",
   "orderPayments.outside.paidOn": "The order was marked as paid on {date}.",
   "orderPayments.outside.refunded": "The order is marked as refunded.",
-  "orderPayments.outside.refundedOn": "The order was marked as refunded on {date}."
+  "orderPayments.outside.refundedOn": "The order was marked as refunded on {date}.",
+  "orderPayments.refundAnomaly.title": "Attempt #{attempt}: check a refund with the payment provider",
+  "orderPayments.refundAnomaly.reason.amount_precision_exceeded": "The provider reported a refund with more than two decimal places. It was not recorded on the payment.",
+  "orderPayments.refundAnomaly.reason.refunded_more_than_paid": "The provider reported more refunded than was paid. It was recorded as reported.",
+  "orderPayments.refundAnomaly.reason.refund_failed_after_issue": "The provider accepted a refund and then reported that it failed. The customer may not have got the money.",
+  "orderPayments.refundAnomaly.reason.refund_amount_missing": "The provider reported a refund without its amount.",
+  "orderPayments.refundAnomaly.reason.other": "The provider reported a refund that could not be handled automatically.",
+  "orderPayments.refundAnomaly.amount": "Reported refunded amount: {amount}",
+  "orderPayments.refundAnomaly.reference": "Refund reference: {reference}",
+  "orderPayments.refundAnomaly.reportedAt": "Reported on {date}",
+  "orderPayments.refundAnomaly.whatToDo": "Compare the refunds of this payment with the provider's panel and correct what differs. Then mark it as checked.",
+  "orderPayments.refundAnomaly.check": "Mark as checked",
+  "orderPayments.refundAnomaly.checkFailed": "It could not be marked as checked. Try again.",
+  "notifications.refundAnomaly.title": "A refund reported by the payment provider needs checking",
+  "notifications.refundAnomaly.body": "Compare the payment in the order with the provider's panel, then mark it as checked.",
+  "orderPayments.refundAnomaly.checked": "Refund of attempt #{attempt} marked as checked."
 }

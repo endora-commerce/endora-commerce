@@ -240,6 +240,9 @@ export interface PaymentReferencePort {
    * Shallow-merge `patch` into the attempt's `providerDetails`. Returns whether
    * a row was found; a `null` value in `patch` is stored as `null`, not
    * treated as a deletion.
+   *
+   * A {@link RefundAnomalyReport} under {@link REFUND_ANOMALY_KEY} is added to those the attempt
+   * keeps and shown to the staff until one of them marks it as checked (issue #4036).
    */
   mergeProviderDetails(paymentId: string, patch: Record<string, unknown>): Promise<boolean>;
 }
@@ -305,6 +308,113 @@ export function unmatchedPaymentsOf(
       })),
     )
     .sort((a, b) => a.reportedAt.localeCompare(b.reportedAt));
+}
+
+/**
+ * Issue #4036 — where an attempt keeps a refund that was reported and could not simply be booked, in
+ * its `providerDetails`. Whoever finds one writes a {@link RefundAnomalyReport} under this key, through
+ * `paymentReferencePort.mergeProviderDetails` or with the `providerDetails` of
+ * `receivePaymentPort.reflectRefund`; `payments` keeps every one of them under
+ * {@link REFUND_ANOMALIES_KEY} and shows those nobody has checked to the staff.
+ */
+export const REFUND_ANOMALY_KEY = 'refundAnomaly';
+/**
+ * Every one of them, oldest first, the last twenty; the key above holds the latest. A module that keeps
+ * the list itself may write it too: what the attempt already has stays, and only new entries are added.
+ */
+export const REFUND_ANOMALIES_KEY = 'refundAnomalies';
+
+/**
+ * The reasons the admin panel has a sentence of its own for. Any other text is allowed as a
+ * `reason` and gets a general sentence.
+ *
+ * - `amount_precision_exceeded`: the reported amount has more than two decimal places; not booked.
+ * - `refunded_more_than_paid`: the provider reports more refunded than the attempt took; booked as reported.
+ * - `refund_failed_after_issue`: the provider first accepted a refund and then reported that it failed.
+ * - `refund_amount_missing`: a refund was reported without its amount.
+ */
+export const REFUND_ANOMALY_REASONS = [
+  'amount_precision_exceeded',
+  'refunded_more_than_paid',
+  'refund_failed_after_issue',
+  'refund_amount_missing',
+] as const;
+export type RefundAnomalyReason = (typeof REFUND_ANOMALY_REASONS)[number];
+
+/** What was reported, as the writer gives it. Only `reason` is required. */
+export const refundAnomalyReportSchema = z.object({
+  reason: z.string().min(1).max(100),
+  /** The refunded amount as the provider reported it, as its exact decimal text; absent when it named none. */
+  reportedRefundedAmount: z.string().nullable().optional(),
+  currency: z.string().nullable().optional(),
+  fullyRefunded: z.boolean().optional(),
+  /** The provider's own reference of the refund. */
+  externalRefundId: z.string().nullable().optional(),
+  /**
+   * When it was reported; the time of writing when absent. A report repeated with the same reason is
+   * taken for the one already kept when it has the same `reportedAt`, or the same amount, currency and
+   * `externalRefundId` and names an amount or a reference. So give one of the three: without them
+   * every repeat is a new report.
+   */
+  reportedAt: isoDateTimeSchema.optional(),
+});
+export type RefundAnomalyReport = z.infer<typeof refundAnomalyReportSchema>;
+
+/** One report as the attempt keeps it. */
+export const refundAnomalySchema = z.object({
+  id: z.string(),
+  reason: z.string(),
+  reportedRefundedAmount: z.string().nullable(),
+  currency: z.string().nullable(),
+  externalRefundId: z.string().nullable(),
+  /** `null` on a report written before its time was kept. */
+  reportedAt: z.string().nullable(),
+  /** When a member of staff marked it as checked; `null` while nobody did. */
+  checkedAt: z.string().nullable(),
+});
+export type RefundAnomaly = z.infer<typeof refundAnomalySchema>;
+
+const textOrNull = (value: unknown): string | null =>
+  typeof value === 'string' && value !== '' ? value : typeof value === 'number' ? String(value) : null;
+
+/**
+ * One kept value as a {@link RefundAnomaly}. It never refuses: a value of another shape is still a
+ * refund somebody has to look at, so it gets the reason `unspecified`.
+ */
+function refundAnomalyOf(value: unknown): RefundAnomaly {
+  const entry = (typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const reportedAt = textOrNull(entry['reportedAt']);
+  return {
+    // What else the writer gave stays with it.
+    ...entry,
+    id: textOrNull(entry['id']) ?? reportedAt ?? 'unnamed',
+    reason: textOrNull(entry['reason']) ?? 'unspecified',
+    reportedRefundedAmount: textOrNull(entry['reportedRefundedAmount']),
+    currency: textOrNull(entry['currency']),
+    externalRefundId: textOrNull(entry['externalRefundId']),
+    reportedAt,
+    checkedAt: textOrNull(entry['checkedAt']),
+  };
+}
+
+/**
+ * Every refund anomaly an attempt keeps, oldest first, the checked ones included: the list, or the one
+ * under {@link REFUND_ANOMALY_KEY} that was written before 0.119.0.
+ */
+export function refundAnomaliesOf(providerDetails: Record<string, unknown> | null | undefined): RefundAnomaly[] {
+  const list = providerDetails?.[REFUND_ANOMALIES_KEY];
+  const kept = Array.isArray(list) ? list : [providerDetails?.[REFUND_ANOMALY_KEY]];
+  const seen = new Set<string>();
+  return kept
+    .filter((entry) => entry !== null && entry !== undefined && entry !== false)
+    .map(refundAnomalyOf)
+    .map((entry) => {
+      // An entry written without an `id` is named by its time, which two may share.
+      let id = entry.id;
+      for (let n = 2; seen.has(id); n += 1) id = `${entry.id}-${n}`;
+      seen.add(id);
+      return { ...entry, id };
+    });
 }
 
 export interface ReceivePaymentResult {

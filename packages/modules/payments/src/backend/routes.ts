@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import { receivePaymentRequestSchema, settlementMismatchesOf, type OrderAmountDueReadPort } from '@endora-commerce/contracts';
+import { receivePaymentRequestSchema, refundAnomaliesOf, settlementMismatchesOf, type OrderAmountDueReadPort } from '@endora-commerce/contracts';
 import { SETTLEMENT_MISMATCH_KEY, type ReceivePaymentHandler } from './services/receive-payment-handler.js';
 import { assertAmountNotLowered } from './services/payment-retry-service.js';
+import type { RefundAnomalyCheckService } from './services/refund-anomaly-check.js';
 import type { PaymentService } from './services/payment-service.js';
 import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
 
@@ -11,6 +12,8 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
  *   POST /api/v1/payments/receive            — receive_payment ingress (FR-022)
  *   POST /api/v1/admin/orders/:id/payments/retry — open a retry Payment (FR-024)
  *   GET  /api/v1/admin/orders/:id/payments   — full payment history (FR-026)
+ *   POST /api/v1/admin/orders/:id/payments/:paymentId/refund-anomalies/:anomalyId/check
+ *                                            — staff compared it with the provider (issue #4036)
  *
  * The buyer's own retry is a separate file (`routes.customer.ts`, issue #264):
  * it authorises differently, guards the Organization's ability to transact, and
@@ -19,7 +22,7 @@ import type { RequireAdminFactory } from '@endora-commerce/platform/kernel';
  * The ingress is admin-guarded for the MVP; a signed PSP-webhook auth path is a
  * follow-up (the offline reference adapters are settled by an admin anyway).
  *
- * All three gate on this module's own codes. They used to gate on `catalog:read`
+ * All of them gate on this module's own codes. They used to gate on `catalog:read`
  * and `catalog:write`, which meant an operator who could edit a product could
  * read every payment's provider payload and declare an arbitrary payment
  * settled. The reasoning for the pair, and for there being no third code for the
@@ -34,6 +37,7 @@ export interface PaymentsRoutesDeps {
   requireAdmin: RequireAdminFactory;
   receiveHandler: ReceivePaymentHandler;
   paymentService: PaymentService;
+  refundAnomalyCheck: RefundAnomalyCheckService;
   /** Issue #3757 — what settled returns left to pay. */
   orderAmountDue: OrderAmountDueReadPort;
 }
@@ -67,6 +71,15 @@ export async function registerPaymentsRoutes(
       const { payment } = await deps.paymentService.openRetry(request.params.id);
       reply.status(201);
       return { data: serializePayment(payment) };
+    },
+  );
+
+  app.post<{ Params: { id: string; paymentId: string; anomalyId: string } }>(
+    '/api/v1/admin/orders/:id/payments/:paymentId/refund-anomalies/:anomalyId/check',
+    { preHandler: deps.requireAdmin('payments:write') },
+    async (request) => {
+      const { id, paymentId, anomalyId } = request.params;
+      return { data: serializePayment(await deps.refundAnomalyCheck.check(id, paymentId, anomalyId)) };
     },
   );
 
@@ -113,6 +126,8 @@ function serializePayment(p: {
     settlementMismatch: p.providerDetails?.[SETTLEMENT_MISMATCH_KEY] ?? null,
     // Issue #3765 — every one of them, oldest first; the field above is the latest.
     settlementMismatches: settlementMismatchesOf(p.providerDetails),
+    // Issue #4036 — refunds that were reported and could not simply be booked, oldest first, the checked ones included.
+    refundAnomalies: refundAnomaliesOf(p.providerDetails),
     updatedAt: p.updatedAt ? p.updatedAt.toISOString() : null,
     currency: p.currency,
     paidAt: p.paidAt ? p.paidAt.toISOString() : null,

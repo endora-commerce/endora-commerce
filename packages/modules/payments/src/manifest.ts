@@ -108,6 +108,18 @@ export const manifest = defineModuleManifest({
     'payment_methods',
     'transactional_emails',
   ],
+  nonBindingDependencies: [
+    {
+      moduleId: 'admin_notifications',
+      name: 'adminNotificationRecordPort',
+      kind: 'degrades-without',
+      whenAbsent: "operators get no bell entry about a refund that needs checking; the order's payments still show it",
+      reason:
+        'Issue #4036 — a refund a gateway reports that could not simply be booked raises one bell entry after ' +
+        'the payment is written. `RefundAnomalyNotifier` asks `effectiveState.isPresent` in front of the port ' +
+        'and skips the entry without it; the anomaly is kept on the payment either way.',
+    },
+  ],
   // Feature 073 (Constitution XVII) — the operator's activation control. It only
   // became real in T126: until this module registered its own routes there was
   // no seam for a gate to sit on.

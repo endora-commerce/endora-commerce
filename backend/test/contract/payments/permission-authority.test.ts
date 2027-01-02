@@ -239,7 +239,7 @@ describe('payments permission authority', () => {
     expect((res.json() as { data: unknown[] }).data).toHaveLength(1);
   });
 
-  it('refuses both writes to a role holding payments:read alone', async () => {
+  it('refuses every write to a role holding payments:read alone', async () => {
     const { orderId, paymentId } = await seedOrderWithPayment();
 
     expectForbidden(
@@ -254,6 +254,13 @@ describe('payments permission authority', () => {
       await h.app.inject({
         method: 'POST',
         url: `/api/v1/admin/orders/${orderId}/payments/retry`,
+        ...PAYMENTS_VIEWER,
+      }),
+    );
+    expectForbidden(
+      await h.app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/orders/${orderId}/payments/${paymentId}/refund-anomalies/any/check`,
         ...PAYMENTS_VIEWER,
       }),
     );

@@ -18,6 +18,7 @@ import {
   TableRow,
 } from '@endora-commerce/admin-kit/ui';
 import { useTranslation, useTranslationContext } from '@endora-commerce/admin-kit/i18n';
+import { RefundAnomalyAlerts, type RefundAnomalyPayment } from './RefundAnomalyAlerts.js';
 
 type PaymentStatus =
   | 'awaiting_payment'
@@ -27,8 +28,7 @@ type PaymentStatus =
   | 'refunded'
   | 'partially_refunded';
 
-interface PaymentRow {
-  id: string;
+interface PaymentRow extends RefundAnomalyPayment {
   status: PaymentStatus;
   amount: number;
   refundedAmount: number;
@@ -39,7 +39,6 @@ interface PaymentRow {
   externalReference: string | null;
   refundReference: string | null;
   failureReason: string | null;
-  attemptNo: number;
   /**
    * Settlements that were not applied because their amount or currency differs
    * from what the attempt was owed, oldest first; the attempt stays pending.
@@ -268,6 +267,13 @@ export function OrderPaymentsTab(props: OrderPaymentsTabProps): ReactNode {
             </AlertDescription>
           </Alert>
         ) : null}
+        <RefundAnomalyAlerts
+          orderId={props.orderId}
+          payments={payments}
+          onChecked={(checked) =>
+            setPayments((rows) => rows.map((row) => (row.id === checked.id ? { ...row, refundAnomalies: checked.refundAnomalies } : row)))
+          }
+        />
         {payments.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('orderDetail.payments.empty')}</p>
         ) : (

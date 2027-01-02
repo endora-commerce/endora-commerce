@@ -27,6 +27,7 @@ Trzy trasy administracyjne, chronione własnymi kodami uprawnień modułu:
 | --- | --- | --- |
 | `GET /api/v1/admin/orders/:id/payments` | `payments:read` | Pełna historia płatności jednego zamówienia, łącznie z danymi od operatora płatności dla każdej próby |
 | `POST /api/v1/admin/orders/:id/payments/retry` | `payments:write` | Otwiera kolejną próbę płatności (`Payment`) dla zamówienia |
+| `POST /api/v1/admin/orders/:id/payments/:paymentId/refund-anomalies/:anomalyId/check` | `payments:write` | Oznacza [zwrot do sprawdzenia](#refund-anomalies) jako sprawdzony |
 | `POST /api/v1/payments/receive` | `payments:write` | Przyjęcie rozliczenia `receive_payment`: zgłasza, że płatność się udała albo nie |
 
 Podział na dwa kody jest celowy. Odczyt historii płatności zamówienia to praca działu obsługi
@@ -169,9 +170,38 @@ Bramka zgłasza każdy zwrot — wykonany w jej panelu albo przy rozliczeniu zwr
 webhook, z łączną zwróconą kwotą, a płatność ją zapisuje. Kwota z więcej niż dwoma miejscami po
 przecinku jest **odrzucana, a nie zaokrąglana**: zwrócona kwota i status płatności pozostają bez
 zmian, odmowa trafia do logu z płatnością, zamówieniem, zgłoszoną kwotą i identyfikatorem zwrotu w
-bramce, a płatność zostaje oznaczona do ręcznego sprawdzenia (`providerDetails.refundAnomaly` w
-historii płatności). Webhook i tak zostaje potwierdzony, więc bramka nie wysyła go ponownie; operator
-sprawdza zwrot w bramce i rozlicza go ręcznie.
+bramce, a pracownicy dostają prośbę o sprawdzenie, jak opisano niżej. Webhook i tak zostaje
+potwierdzony, więc bramka nie wysyła go ponownie; operator sprawdza zwrot w bramce i rozlicza go
+ręcznie.
+
+### Zwroty, które ktoś musi sprawdzić {#refund-anomalies}
+
+Niektórych zgłoszonych zwrotów nie da się po prostu zapisać. Każdy taki zwrot zostaje w płatności i
+pojawia się jako ostrzeżenie nad płatnościami w zakładce *Płatności i faktury* zamówienia: co zgłoszono, kiedy i
+co zrobić. Administratorzy z uprawnieniem `payments:read` dostają też wpis w dzwonku, który otwiera tę
+zakładkę. Na liście zamówień nie ma takiego filtra: lista należy do innego modułu, który musiałby
+pytać o płatności każdego pokazywanego zamówienia.
+
+| `reason` | Co się stało | Co zapisuje płatność |
+| --- | --- | --- |
+| `amount_precision_exceeded` | Zgłoszona kwota ma więcej niż dwa miejsca po przecinku | Nic |
+| `refunded_more_than_paid` | Operator zgłosił, że zwrócono więcej, niż zapłacono | Kwotę tak, jak ją zgłoszono |
+| `refund_failed_after_issue` | Operator przyjął zwrot, a potem zgłosił, że się nie powiódł | Zależy od modułu bramki |
+| `refund_amount_missing` | Zgłoszono zwrot bez kwoty | Zależy od modułu bramki |
+
+Porównaj zwroty z panelem operatora, popraw to, co się różni, a potem naciśnij **Oznacz jako
+sprawdzone** (`payments:write`). Ostrzeżenie znika; zgłoszenie zostaje w płatności z czasem
+sprawdzenia, a dziennik audytu mówi, kto je sprawdził. Nie zmienia to żadnej kwoty ani statusu.
+
+**Dla modułu bramki.** Zapisz zgłoszenie pod `REFUND_ANOMALY_KEY` (`refundAnomaly`) przez
+`paymentReferencePort.mergeProviderDetails` albo w `providerDetails` wywołania
+`receivePaymentPort.reflectRefund`. Jego kształt to `refundAnomalyReportSchema` z
+`@endora-commerce/contracts`. Wymagany jest tylko `reason`, a dozwolony jest dowolny tekst: nieznany
+panelowi dostaje zdanie ogólne. Podaj też `externalRefundId`, `reportedRefundedAmount` albo
+`reportedAt`, żeby powiadomienie wysłane dwa razy było jednym zgłoszeniem. Wszystkie zgłoszenia
+zostają w `refundAnomalies`, od najstarszego, ostatnie dwadzieścia; `refundAnomaly` to najnowsze.
+Moduł, który sam zapisuje tę listę, też niczego nie traci: nowe wpisy są dodawane do tych, które
+płatność już ma.
 
 ### O jaki zwrot można poprosić
 
