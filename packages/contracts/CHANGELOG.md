@@ -1,5 +1,9 @@
 # @endora-commerce/contracts
 
+## 0.118.1
+
+No changes in this release.
+
 ## 0.118.0
 
 ### Minor Changes
