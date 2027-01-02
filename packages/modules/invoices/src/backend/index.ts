@@ -321,13 +321,14 @@ export function registerModule(ctx: ModuleContext): void {
                 (p) => CAPTURED.has(p.status),
               );
               if (captured.length === 0) return null;
-              const amountDue = await lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort').findByOrderId(orderId);
+              const due = lazyPort<OrderAmountDueReadPort>(ctx, 'orderAmountDueReadPort');
+              const [amountDue, second] = [await due.findByOrderId(orderId), await due.findSecondPayment(orderId)];
               // Each captured attempt once, and what was refunded from it (review of PR #423).
               return {
                 captured: moneySum(captured.map((p) => p.amount)),
                 refunded: moneySum(captured.map((p) => p.refundedAmount)),
                 reportedOfPaidByHand: moneySum(captured.map((p) => p.reportedOfPaidByHand ?? '0.00')),
-                returnedOutside: moneySum([amountDue?.overpaymentReturned ?? 0]),
+                returnedOutside: moneySum([amountDue?.overpaymentReturned ?? 0, second?.returnedOutside ?? 0]),
               };
             },
           },

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AdminZone } from '@endora-commerce/admin-kit/zones';
 import { renderWithI18n, passthroughBundle } from '../../helpers/render-with-i18n';
@@ -45,6 +45,7 @@ import { adminSession, modulePresence, withSession } from '../../helpers/render-
  */
 
 const getSpy = vi.fn();
+const postSpy = vi.fn();
 
 vi.mock('@endora-commerce/admin-kit/lib', async () => {
   const actual = await vi.importActual<typeof import('@endora-commerce/admin-kit/lib')>(
@@ -54,7 +55,7 @@ vi.mock('@endora-commerce/admin-kit/lib', async () => {
     ...actual,
     apiClient: {
       get: (...args: unknown[]) => getSpy(...args),
-      post: vi.fn(),
+      post: (...args: unknown[]) => postSpy(...args),
       put: vi.fn(),
       patch: vi.fn(),
       delete: vi.fn(),
@@ -85,6 +86,14 @@ const BUNDLE = {
     'orderPayments.outside.refunded': 'order refunded',
     'orderPayments.outside.refundedOn': 'order refunded on {date}',
     'orderPayments.outside.attempts': 'attempts unchanged',
+    'orderPayments.paidMoreThanOnce': 'paid more than once: {paid} for {due}, owed {owed}',
+    'orderPayments.closed': 'closed on {date}',
+    'orderPayments.close.action': 'Close',
+    'orderPayments.close.actionLabel': 'Close attempt {attempt}',
+    'orderPayments.close.title': 'Close attempt {attempt}?',
+    'orderPayments.close.message': 'they may still finish it',
+    'orderPayments.close.error': 'not closed',
+    'orderPayments.close.done': 'attempt {attempt} is closed',
   },
 };
 
@@ -271,6 +280,80 @@ describe('payments contributes the order detail payment zone', () => {
       await waitFor(() => expect(plain.querySelector('table')).not.toBeNull());
       expect(plain.textContent).not.toContain('order paid');
     }
+  });
+
+  describe('an attempt with no result (issue #3807)', () => {
+    const attempt = {
+      id: 'pay-1',
+      status: 'awaiting_payment',
+      amount: 100,
+      refundedAmount: 0,
+      currency: 'PLN',
+      paidAt: null as string | null,
+      refundedAt: null,
+      updatedAt: null,
+      externalReference: null,
+      refundReference: null,
+      failureReason: null,
+      settlementMismatches: [],
+      attemptNo: 1,
+      closedAt: null as string | null,
+      closable: true,
+    };
+    const CLOSED = { ...attempt, status: 'failed', closable: false, closedAt: '2026-12-31T10:00:00.000Z' };
+    const answer = (...data: object[]): void => {
+      getSpy.mockImplementation(async (url: string) =>
+        url.startsWith(`/api/v1/admin/orders/${ORDER_ID}/payments`)
+          ? { data, order: { paymentStatus: 'awaiting_payment', changedAt: null } }
+          : { data: [] },
+      );
+    };
+    const WRITER = { permissions: ['payments:read', 'payments:write'] };
+
+    it('is closed after a question that says the buyer may still pay, and the table says so', async () => {
+      answer(attempt);
+      postSpy.mockImplementation(async () => {
+        answer(CLOSED);
+        return { data: CLOSED };
+      });
+      const container = renderZone(WRITER);
+      fireEvent.click(await screen.findByRole('button', { name: 'Close attempt 1' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain('Close attempt 1?');
+      expect(dialog.textContent).toContain('they may still finish it');
+      expect(postSpy).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(screen.getByRole('status').textContent).toBe('attempt 1 is closed'));
+      expect(postSpy).toHaveBeenCalledWith(`/api/v1/admin/orders/${ORDER_ID}/payments/pay-1/close`, {});
+      expect(container.textContent).toMatch(/closed on .*2026/);
+      expect(screen.queryByRole('button', { name: 'Close attempt 1' })).toBeNull();
+    });
+
+    it('offers no button without payments:write, nor for an attempt that cannot be closed', async () => {
+      answer(attempt);
+      const reader = renderZone({});
+      await waitFor(() => expect(reader.querySelector('table')).not.toBeNull());
+      expect(within(reader).queryByRole('button')).toBeNull();
+      answer({ ...attempt, closable: false });
+      const transfer = renderZone(WRITER);
+      await waitFor(() => expect(transfer.querySelector('table')).not.toBeNull());
+      expect(within(transfer).queryByRole('button')).toBeNull();
+    });
+
+    it('says that the order was paid more than once, with the sums, while the server says money is owed', async () => {
+      const paid = { ...attempt, status: 'paid', closable: false, paidAt: '2026-12-31T10:00:00.000Z' };
+      const data = [paid, { ...paid, id: 'pay-2', attemptNo: 2 }];
+      const reply = (extra: object): void => {
+        getSpy.mockImplementation(async (url: string) => (url.includes('/payments') ? { data, ...extra } : { data: [] }));
+      };
+      reply({ secondPayment: { paid: 200, due: 100, owed: 100 } });
+      const twice = renderZone({});
+      await waitFor(() => expect(twice.textContent).toMatch(/paid more than once: .*200.* for .*100.*, owed .*100/));
+      reply({});
+      const settled = renderZone({});
+      await waitFor(() => expect(settled.querySelector('table')).not.toBeNull());
+      expect(settled.textContent).not.toContain('paid more than once');
+    });
   });
 
   it('renders nothing while the module is switched off, and fetches no chunk', async () => {
