@@ -1,5 +1,13 @@
 # @endora-commerce/mod-audit-logs
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/admin-kit@0.118.1
+  - @endora-commerce/contracts@0.118.1
+  - @endora-commerce/platform@0.118.1
+
 ## 0.118.0
 
 ### Patch Changes

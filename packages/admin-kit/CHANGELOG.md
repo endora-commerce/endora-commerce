@@ -1,5 +1,11 @@
 # @endora-commerce/admin-kit
 
+## 0.118.1
+
+### Patch Changes
+
+- @endora-commerce/contracts@0.118.1
+
 ## 0.118.0
 
 ### Minor Changes
