@@ -385,7 +385,7 @@ describe('the refusals survive the port', () => {
     // that way — silently, with a green job and no attestation.
     for (const guard of [
       'if [ -z "$ENDORA_NPM_REGISTRY" ]',
-      'if [ -z "$ENDORA_NPM_TOKEN" ]',
+      'node scripts/npm-trusted-publishing-check.mjs "$ENDORA_NPM_REGISTRY"',
       'if [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ]',
       'npm config get provenance',
       'No unpublished projects to publish',
