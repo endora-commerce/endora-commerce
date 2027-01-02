@@ -103,7 +103,8 @@ later one. From release `0.119.0` the command takes care of that:
 - **A library you did not declare** is installed again at the version the release needs. Each one
   is in the output and in the dry run, with the package that needs it.
 - **A library one of your `package.json` files declares too low** stops the upgrade before anything
-  is written. The message names the file, the range and the command that corrects it.
+  is written. The message names the file, the range and the command that corrects it. The same goes
+  for an entry in `overrides` or in a pnpm catalog that holds the library back.
 - The installed libraries are checked once more after `pnpm install`, **before** the build and the
   migrations. If one is still too old, the upgrade stops there and the database is not changed.
 

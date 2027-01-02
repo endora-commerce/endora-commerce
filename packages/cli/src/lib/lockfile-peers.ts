@@ -21,6 +21,11 @@ export interface LockedPackage {
   readonly peers: PeerRanges;
   /** Every version each of its dependencies was resolved to, over its peer contexts. */
   readonly resolved: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Whether `snapshots:` has an entry for it. A lockfile pnpm wrote always does. One whose
+   * entries this command dropped does not, until an install has gone through.
+   */
+  readonly settled: boolean;
 }
 
 /** A peer installed at a version older than a package of the release asks for. */
@@ -37,7 +42,7 @@ const unquoted = (text: string): string => text.replace(/^(['"])(.*)\1$/, '$2');
 
 /** The packages of `release` in a lockfile's text, in name order. */
 export function lockedPackages(text: string, release: ReadonlySet<string>): readonly LockedPackage[] {
-  const found = new Map<string, { name: string; version: string; peers: Record<string, string>; resolved: Record<string, string[]> }>();
+  const found = new Map<string, { name: string; version: string; peers: Record<string, string>; resolved: Record<string, string[]>; settled: boolean }>();
   let table = '';
   let current: ReturnType<typeof found.get>;
   let field = '';
@@ -52,7 +57,8 @@ export function lockedPackages(text: string, release: ReadonlySet<string>): read
       const match = KEY.exec(unquoted(line.trim().replace(/:\s*(?:\{\})?$/, '')));
       if (match === null || !release.has(match[1]!)) continue;
       const key = `${match[1]!}@${match[2]!}`;
-      current = found.get(key) ?? { name: match[1]!, version: match[2]!, peers: {}, resolved: {} };
+      current = found.get(key) ?? { name: match[1]!, version: match[2]!, peers: {}, resolved: {}, settled: false };
+      if (table === 'snapshots') current.settled = true;
       found.set(key, current);
     } else if (/^ {4}\S/.test(line)) {
       field = line.trim().replace(/:.*$/, '');

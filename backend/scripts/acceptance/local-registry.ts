@@ -105,6 +105,8 @@ export interface LocalRegistry {
   readonly served: readonly string[];
   /** How many requests were forwarded upstream. */
   readonly forwarded: () => number;
+  /** How many requests upstream did not answer: no reply, a 5xx, a 429, or a body broken off. */
+  readonly upstreamFailures: () => number;
   readonly close: () => Promise<void>;
 }
 
@@ -132,6 +134,7 @@ export async function startLocalRegistry(options: {
   }
   const served: string[] = [];
   let forwarded = 0;
+  let upstreamFailures = 0;
   let baseUrl = '';
   // One per forwarded request, from the moment it is sent until the client's
   // response is closed. Aborting is what tells the upstream this registry has
@@ -196,6 +199,7 @@ export async function startLocalRegistry(options: {
       redirect: 'follow',
       signal: upstreamRequest.signal,
     });
+    if (reply.status >= 500 || reply.status === 429) upstreamFailures += 1;
     const type = reply.headers.get('content-type');
     response.writeHead(reply.status, type === null ? {} : { 'content-type': type });
     if (reply.body === null || request.method === 'HEAD') {
@@ -207,12 +211,17 @@ export async function startLocalRegistry(options: {
     // uncaught exception: it took a whole acceptance run down, past its
     // `finally`, with its containers still up. The client retries a torn fetch.
     const body = Readable.fromWeb(reply.body as import('node:stream/web').ReadableStream);
-    body.on('error', () => response.destroy());
+    body.on('error', () => {
+      if (!upstreamRequest.signal.aborted) upstreamFailures += 1;
+      response.destroy();
+    });
     body.pipe(response);
   };
 
   const server = createServer((request, response) => {
     answer(request, response).catch((error: unknown) => {
+      // A client that went away is not an upstream that failed.
+      if (!response.destroyed) upstreamFailures += 1;
       if (!response.headersSent) response.writeHead(502, { 'content-type': 'text/plain' });
       response.end(`upstream: ${error instanceof Error ? error.message : String(error)}\n`);
     });
@@ -224,6 +233,7 @@ export async function startLocalRegistry(options: {
     url: baseUrl,
     served,
     forwarded: () => forwarded,
+    upstreamFailures: () => upstreamFailures,
     close: () =>
       new Promise<void>((resolveClose) => {
         for (const upstreamRequest of inFlight) upstreamRequest.abort();
@@ -232,4 +242,17 @@ export async function startLocalRegistry(options: {
         server.close(() => resolveClose());
       }),
   };
+}
+
+/**
+ * Whether a failed command says that the registry failed it, in the words of pnpm, npm and
+ * `endora upgrade`. Only together with `upstreamFailures()` does it mean that nothing was
+ * measured: a fetch that was retried and then worked says neither.
+ */
+export function blamesRegistry(output: string): boolean {
+  return (
+    /ERR_PNPM_(?:FETCH_(?:5\d\d|429)|META_FETCH_FAIL|BAD_TARBALL_SIZE)/.test(output) ||
+    /npm (?:error|ERR!) code E(?:5\d\d|429|CONNRESET|TIMEDOUT|NOTFOUND|AI_AGAIN)/.test(output) ||
+    output.includes('the registry did not answer')
+  );
 }

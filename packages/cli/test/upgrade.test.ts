@@ -774,10 +774,59 @@ describe('the peers pnpm installed by itself (issue #4027)', () => {
     const { result, ran } = upgrade(t, { 'web-push': '^4' });
     await expect(result).rejects.toThrow(
       `declares web-push as \`^3.0.0\`, and ${SETTINGS} needs \`^4\`. In ${t.instance} run ` +
-        "`pnpm pkg set 'devDependencies.web-push=^4'`, then `pnpm run upgrade`. Nothing was written.",
+        '`pnpm pkg set "devDependencies.web-push=^4"`, then `pnpm run upgrade`. Nothing was written.',
     );
     expect(read(file)).toBe(before);
     expect(ran).toEqual([]);
+  });
+
+  it.each([
+    ['an override in `pnpm-workspace.yaml`', 'pnpm-workspace.yaml', "\noverrides:\n  # ours\n  'web-push': '^3.6.0' # held\n", 'overrides'],
+    ['a catalog entry a package uses', 'pnpm-workspace.yaml', '\ncatalog:\n  web-push: ^3.6.0\n', 'catalog'],
+    ['a named catalog entry a package uses', 'pnpm-workspace.yaml', '\ncatalogs:\n  push:\n    web-push: ^3.6.0\n', 'catalogs.push'],
+    ['an override in `package.json`', 'package.json', { pnpm: { overrides: { 'web-push': '^3.6.0' } } }, 'pnpm.overrides'],
+  ] as const)('refuses %s that holds it back, naming the entry', async (_what, name, add, where) => {
+    const t = tree({ storefront: false });
+    const file = join(t.instance, name);
+    const manifest = join(t.instance, 'package.json');
+    if (typeof add === 'string') write(file, `${read(file)}${add}`);
+    else write(file, json({ ...(JSON.parse(read(file)) as object), ...add }));
+    if (where.startsWith('catalog')) {
+      const own = JSON.parse(read(manifest)) as { devDependencies: Record<string, string> };
+      own.devDependencies['web-push'] = where === 'catalog' ? 'catalog:' : 'catalog:push';
+      write(manifest, json(own));
+    }
+    const { result, ran } = upgrade(t, { 'web-push': '^4' });
+    await expect(result).rejects.toThrow(
+      `${file} holds web-push at \`^3.6.0\` under \`${where}\`, and ${SETTINGS} needs \`^4\`. Change that entry to \`^4\`, then run \`pnpm run upgrade\`.`,
+    );
+    expect(ran).toEqual([]);
+  });
+
+  it('is not up to date while the install it pruned for has not gone through', async () => {
+    const t = tree({ installed: '0.2.0', storefront: false });
+    const lock = join(t.instance, 'pnpm-lock.yaml');
+    write(lock, locked('0.2.0', { 'web-push': '^4' }, { 'web-push': '3.6.7' }));
+    // What pnpm was measured to do when the registry fails: neither file changes.
+    write(join(t.instance, 'node_modules/.pnpm/lock.yaml'), read(lock));
+    const ran: string[] = [];
+    const run = async (step: UpgradeStep): Promise<number> => (ran.push(step.id), step.id === 'install' ? 1 : 0);
+    expect((await upgrade(t, {}, { run }).result).exitCode).toBe(1);
+    expect(read(lock)).not.toContain('web-push@3.6.7');
+    expect((await upgrade(t, {}, { run }).result).exitCode).toBe(1);
+    expect(ran).toEqual(['install', 'install']);
+  });
+
+  it('says the same of the storefront', async () => {
+    const t = tree({ installed: '0.2.0' });
+    const lock = join(t.storefront, 'pnpm-lock.yaml');
+    write(lock, locked('0.2.0', { react: '^19' }, { react: '18.3.1' }));
+    write(join(t.storefront, 'node_modules/.pnpm/lock.yaml'), read(lock));
+    const ran: string[] = [];
+    const run = async (step: UpgradeStep): Promise<number> => (ran.push(step.id), 1);
+    await upgrade(t, {}, { run }).result;
+    await upgrade(t, {}, { run }).result;
+    expect(ran).toEqual(['storefront-install', 'storefront-install']);
   });
 
   it('leaves a declared range that is newer than the release needs', async () => {
@@ -839,8 +888,57 @@ describe('the peers pnpm installed by itself (issue #4027)', () => {
       const { exitCode, lines } = await result;
       expect(exitCode).toBe(1);
       expect(ran).toEqual(['pnpm install']);
-      expect(lines.join('\n')).toContain("run `pnpm pkg set 'devDependencies.web-push=^4'`, then `pnpm exec endora upgrade --finish`");
+      expect(lines.join('\n')).toContain("run `pnpm pkg set \"dependencies.web-push=^4\"`, then `pnpm exec endora upgrade --finish`");
       expect(lines.join('\n')).toContain('the database is as it was');
+    });
+
+    it.each([true, false])('owes the install until it goes through (pnpm wrote its own lockfile: %s)', async (own) => {
+      const t = tree({ installed: '0.2.0', storefront: false });
+      const lock = join(t.instance, 'pnpm-lock.yaml');
+      const installedLock = join(t.instance, 'node_modules/.pnpm/lock.yaml');
+      write(lock, stale);
+      if (own) write(installedLock, stale);
+      const ran: string[] = [];
+      let registryUp = false;
+      const again = () =>
+        runUpgradeFinish({
+          cwd: t.instance,
+          releaseIndexFile: t.index,
+          run: async (step) => {
+            ran.push(step.command);
+            if (step.id !== 'install') return 0;
+            if (!registryUp) return 1;
+            write(lock, moved);
+            if (own) write(installedLock, moved);
+            return 0;
+          },
+        });
+      expect((await again()).exitCode).toBe(1);
+      expect((await again()).exitCode).toBe(1);
+      expect(ran).toEqual(['pnpm install', 'pnpm install']);
+      registryUp = true;
+      expect((await again()).exitCode).toBe(0);
+      expect(ran.slice(2)).toEqual(['pnpm install', 'pnpm run setup']);
+    });
+
+    it('judges what is installed, not only what the lockfile asks for', async () => {
+      const t = tree({ installed: '0.2.0', storefront: false });
+      write(join(t.instance, 'pnpm-lock.yaml'), moved);
+      write(join(t.instance, 'node_modules/.pnpm/lock.yaml'), stale);
+      const { result, ran } = finish(t, moved);
+      // This install answers 0 and changes nothing that is installed.
+      expect((await result).exitCode).toBe(1);
+      expect(ran).toEqual(['pnpm install']);
+    });
+
+    it('names an entry that holds the library back instead of a command that would not help', async () => {
+      const t = tree({ installed: '0.2.0', storefront: false });
+      write(join(t.instance, 'pnpm-lock.yaml'), stale);
+      const workspace = join(t.instance, 'pnpm-workspace.yaml');
+      write(workspace, `${read(workspace)}\noverrides:\n  'web-push@>=3': 3.6.7\n`);
+      const { lines } = await finish(t, stale).result;
+      expect(lines.join('\n')).toContain(`${workspace} holds web-push at \`3.6.7\` under \`overrides\``);
+      expect(lines.join('\n')).not.toContain('pnpm pkg set');
     });
 
     it('stops without an install on a range the instance declares too low', async () => {

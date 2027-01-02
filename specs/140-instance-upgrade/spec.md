@@ -80,14 +80,19 @@ its own services, then upgraded to `0.101.1` the way a user would.
 - **FR-012** A third-party peer of a release package that the lockfile holds below what the target
   needs is dropped with the entries of FR-004 and reported, so the install resolves it again. A
   range the instance itself declares that cannot give what the target needs is a refusal under
-  FR-005, naming the file and the command. A peer **newer** than the target asks for is the
+  FR-005, naming the file and the command; so is an `overrides` or catalog entry that holds the
+  peer back, naming the entry. A peer **newer** than the target asks for is the
   operator's choice and stays (issue #4027: `web-push` moved a major in 0.118.0, every upgraded
   instance kept the old one, and the run stopped at `migrate` with its packages already moved).
 - **FR-013** `--finish`, which is the CLI of the release moved **to**, judges the install again
   before the build and the migrations: it installs once more without what is too old, and stops
   there, exit 1, if that did not help. This is what covers an upgrade started by an older CLI.
+  Both commands judge what is installed too, not only the lockfile: pnpm leaves the lockfile and
+  `node_modules` alone when a fetch fails, so entries dropped for an install that failed are an
+  install still owed, and neither command says it is done or goes on to `setup` before it.
 - **FR-014** `acceptance:instance-upgrade` upgrades an instance installed from npm at the last
-  published release to the checkout under test, with that release's own CLI, in CI.
+  published release to the checkout under test, with that release's own CLI, in CI. npmjs not
+  answering is a warning on a pull request and red elsewhere; a measured failure is red everywhere.
 
 ## Out of scope
 

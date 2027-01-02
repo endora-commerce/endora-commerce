@@ -25,8 +25,12 @@
  * is dropped and re-created), `REDIS_URL` and `MEILISEARCH_URL`, all explicit, and network
  * access to npmjs. `pnpm run build:packages` must have run.
  *
- * Usage: `pnpm --filter backend run acceptance:instance-upgrade [--from <version>] [--keep]`.
- * Exit **0** met, **1** measured and red, **2** could not be measured.
+ * Usage: `pnpm --filter backend run acceptance:instance-upgrade [--from <version>] [--keep]
+ * [--warn-when-unreachable]`. Exit **0** met, **1** measured and red, **2** could not be measured.
+ *
+ * An npmjs that does not answer is the second kind of 2, and says nothing about a pull request.
+ * The workflow passes `--warn-when-unreachable` there, which turns that one case into a warning
+ * and exit 0; a run that measured something and failed is red everywhere.
  *
  * ## When it is red
  *
@@ -65,7 +69,7 @@ import {
 import { instanceEnvValues } from './instance-assertions.js';
 import { freeLoopbackPort } from './instance-boot.js';
 import { adminPasswordFlag } from './instance-public-assertions.js';
-import { startLocalRegistry, tarballFrom } from './local-registry.js';
+import { blamesRegistry, startLocalRegistry, tarballFrom } from './local-registry.js';
 import { armExitWatchdog, stopProcessGroup, trackProcessGroup } from './process-teardown.js';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -83,16 +87,30 @@ interface Verdict {
 
 const tailOf = (output: string): string => output.trim().split('\n').slice(-12).join(' | ');
 
-/** The versions npmjs publishes of the front door, and its `latest`. */
-async function publishedReleases(): Promise<{ readonly latest: string; readonly versions: readonly string[] }> {
+/** The versions npmjs publishes of the front door, and its `latest`; `null` when it does not answer. */
+async function publishedReleases(): Promise<{ readonly latest: string; readonly versions: readonly string[] } | null> {
   const reply = await fetch(`${UPSTREAM}/${FRONT_DOOR}`, { signal: AbortSignal.timeout(60_000) }).catch(() => null);
-  if (reply === null || !reply.ok) refuse(`${UPSTREAM}/${FRONT_DOOR} did not answer`);
+  if (reply === null || !reply.ok) return null;
   const packument = (await reply.json()) as { 'dist-tags': { latest: string }; versions: Record<string, unknown> };
   return { latest: packument['dist-tags'].latest, versions: Object.keys(packument.versions) };
 }
 
+/** Nothing was measured, because npmjs did not answer. */
+function unreachable(tolerated: boolean): number {
+  const message = `${UPSTREAM} did not answer, so the upgrade was not measured.`;
+  console.log(tolerated ? `::warning title=acceptance:instance-upgrade::${message}` : `[instance-acceptance:upgrade] ${message}`);
+  return tolerated ? 0 : 2;
+}
+
 async function main(): Promise<number> {
-  const { values } = parseArgs({ options: { from: { type: 'string' }, keep: { type: 'boolean' } } });
+  const { values } = parseArgs({
+    options: {
+      from: { type: 'string' },
+      keep: { type: 'boolean' },
+      'warn-when-unreachable': { type: 'boolean' },
+    },
+  });
+  const tolerated = values['warn-when-unreachable'] === true;
   const address = (name: string): string => {
     const value = (process.env[name] ?? '').trim();
     if (value.length === 0) refuse(`${name} is required and has no default.`);
@@ -104,6 +122,7 @@ async function main(): Promise<number> {
   address('MEILISEARCH_URL');
 
   const published = await publishedReleases();
+  if (published === null) return unreachable(tolerated);
   const from = values.from ?? published.latest;
   if (!published.versions.includes(from)) refuse(`npmjs publishes no ${FRONT_DOOR}@${from}`);
 
@@ -136,6 +155,9 @@ async function main(): Promise<number> {
   };
   const registry = await startLocalRegistry({ tarballs, upstream: UPSTREAM, withPublished: true });
   let api: ChildProcess | null = null;
+  let registryFailed = false;
+  const failedOn = (run: { readonly code: number; readonly output: string }): boolean =>
+    run.code !== 0 && registry.upstreamFailures() > 0 && blamesRegistry(run.output);
   try {
     await resetDatabase(database.adminUrl, database.databaseName, true);
     const work = join(scratch, 'work');
@@ -168,21 +190,24 @@ async function main(): Promise<number> {
     const lockfile = join(target, 'pnpm-lock.yaml');
     const locked = () => lockedPackages(existsSync(lockfile) ? readFileSync(lockfile, 'utf8') : '', release);
     const before = locked();
+    registryFailed = failedOn(install);
     const installed = install.code === 0 && before.length > 0 && before.every((entry) => entry.version === from);
     judge(
       'U1',
       `${from} installs from npmjs`,
-      installed,
+      registryFailed ? null : installed,
       installed ? `${String(before.length)} packages of the release` : `exit ${String(install.code)}: ${tailOf(install.output)}`,
     );
 
     // ── the command the client types, run by the CLI of the release it leaves ──
     const command = ['run', 'upgrade', to];
     const upgrade = installed ? await exec('pnpm', command, { cwd: target, env, timeoutMs: INSTALL_TIMEOUT_MS }) : null;
+    const measured = upgrade !== null && !failedOn(upgrade);
+    registryFailed ||= upgrade !== null && !measured;
     judge(
       'U2',
       `\`pnpm run upgrade ${to}\` goes through: packages, build and migrations`,
-      upgrade === null ? null : upgrade.code === 0,
+      measured ? upgrade.code === 0 : null,
       upgrade === null ? 'nothing was installed' : upgrade.code === 0 ? 'exit 0' : `exit ${String(upgrade.code)}: ${tailOf(upgrade.output)}`,
     );
 
@@ -199,7 +224,7 @@ async function main(): Promise<number> {
     judge(
       'U3',
       'the release is installed at one version, with every library it needs, each once',
-      upgrade === null ? null : after.length > 0 && problems.length === 0,
+      measured ? after.length > 0 && problems.length === 0 : null,
       upgrade === null
         ? 'nothing was upgraded'
         : problems.length === 0
@@ -208,11 +233,13 @@ async function main(): Promise<number> {
     );
 
     const again = upgrade?.code === 0 ? await exec('pnpm', command, { cwd: target, env, timeoutMs: INSTALL_TIMEOUT_MS }) : null;
+    const againFailed = again !== null && failedOn(again);
+    registryFailed ||= againFailed;
     const settled = again !== null && again.code === 0 && again.output.includes('nothing to do');
     judge(
       'U4',
       'a second run of the command finds nothing to do',
-      again === null ? null : settled,
+      again === null || againFailed ? null : settled,
       again === null ? 'the upgrade did not finish' : settled ? 'it said so' : `exit ${String(again.code)}: ${tailOf(again.output)}`,
     );
 
@@ -244,6 +271,7 @@ async function main(): Promise<number> {
     console.log(`  ${id} ${status.toUpperCase().padEnd(10)} ${title} — ${detail}`);
   }
   if (verdicts.some((verdict) => verdict.status === 'fail')) return 1;
+  if (registryFailed) return unreachable(tolerated);
   return verdicts.some((verdict) => verdict.status === 'unmeasured') ? 2 : 0;
 }
 

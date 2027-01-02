@@ -17,6 +17,7 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  blamesRegistry,
   packedManifest,
   packumentFor,
   startLocalRegistry,
@@ -102,6 +103,28 @@ describe('the packument', () => {
   });
 });
 
+describe('a registry that failed a command', () => {
+  it('is told from a command that failed on its own', () => {
+    for (const output of [
+      ' ERR_PNPM_FETCH_503  GET http://127.0.0.1:1/react: Service Unavailable - 503',
+      ' ERR_PNPM_META_FETCH_FAIL  GET http://127.0.0.1:1/react: request failed',
+      'npm error code E502',
+      'npm error code ECONNRESET',
+      'the registry did not answer which libraries @endora-commerce/mod-pwa@1.0.0 needs',
+    ]) {
+      expect(blamesRegistry(output), output).toBe(true);
+    }
+    for (const output of [
+      ' ERR_PNPM_OUTDATED_LOCKFILE  Cannot install with "frozen-lockfile"',
+      ' ERR_PNPM_FETCH_404  GET http://127.0.0.1:1/@endora-commerce%2fmod-x: Not Found - 404',
+      "SyntaxError: Named export 'sendNotification' not found.",
+      'npm error code ELIFECYCLE',
+    ]) {
+      expect(blamesRegistry(output), output).toBe(false);
+    }
+  });
+});
+
 describe('the server', () => {
   it('serves a local packument by scoped name, in either spelling, and the tarball byte for byte', async () => {
     const upstream = await fakeUpstream();
@@ -144,7 +167,9 @@ describe('the server', () => {
     expect(Object.keys(platform.versions)).toEqual(['1.2.2', '1.2.3']);
     expect(Object.keys((await packument('new-in-this-release')).versions)).toEqual(['1.2.3']);
     // An upstream that fails must not read as "never published".
+    expect(local.upstreamFailures()).toBe(0);
     expect((await fetch(`${local.url}/@endora-commerce%2fcli`)).status).toBeGreaterThanOrEqual(500);
+    expect(local.upstreamFailures()).toBe(1);
   });
 
   it('forwards every other name upstream, and counts it', async () => {
@@ -179,6 +204,7 @@ describe('the server', () => {
 
     // The client sees a broken download, which is what it retries.
     await expect(fetch(`${local.url}/broken`).then((reply) => reply.arrayBuffer())).rejects.toThrow();
+    expect(local.upstreamFailures()).toBe(1);
     // And the registry is still there for the retry.
     const again = await fetch(`${local.url}/fastify`);
     expect(await again.json()).toEqual({ upstream: '/fastify' });

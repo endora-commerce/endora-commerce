@@ -109,4 +109,6 @@ jobs:
       # The run packs what is on disk, so an unbuilt workspace would pack
       # tarballs with no code in them.
       - run: pnpm run build:packages
-      - run: pnpm --filter backend run acceptance:instance-upgrade
+      # An npmjs that does not answer is a warning on a pull request, whose change it says
+      # nothing about, and red on every other run. A measured failure is red everywhere.
+      - run: pnpm --filter backend run acceptance:instance-upgrade ${{ github.event_name == 'pull_request' && '--warn-when-unreachable' || '' }}

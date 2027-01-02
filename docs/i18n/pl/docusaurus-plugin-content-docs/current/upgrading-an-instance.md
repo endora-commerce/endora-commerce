@@ -107,7 +107,8 @@ wydanie potrzebuje późniejszej. Od wydania `0.119.0` polecenie się tym zajmuj
   jest w wyniku i w podglądzie `--dry-run`, razem z pakietem, który jej potrzebuje.
 - **Biblioteka, którą któryś z Twoich plików `package.json` deklaruje zbyt nisko**, zatrzymuje
   aktualizację, zanim cokolwiek zostanie zapisane. Komunikat podaje plik, zakres i polecenie, które
-  to poprawia.
+  to poprawia. Tak samo jest z wpisem w `overrides` albo w katalogu pnpm, który trzyma bibliotekę
+  w starszej wersji.
 - Zainstalowane biblioteki są sprawdzane jeszcze raz po `pnpm install`, **przed** budowaniem
   i migracjami. Jeśli któraś nadal jest za stara, aktualizacja zatrzymuje się w tym miejscu, a baza
   danych pozostaje bez zmian.

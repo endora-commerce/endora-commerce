@@ -72,7 +72,8 @@ import {
   parseReleaseIndex,
   rewriteRange,
 } from '../lib/release-index.js';
-import { askedPeers, lockedPackages, stalePeers, type PeerRanges, type StalePeer } from '../lib/lockfile-peers.js';
+import { askedPeers, lockedPackages, stalePeers, type LockedPackage, type PeerRanges, type StalePeer } from '../lib/lockfile-peers.js';
+import { catalogPin, pnpmPins, type PnpmPin } from '../lib/pnpm-pins.js';
 import { compareVersions, plainRange, reaches } from '../lib/version-range.js';
 import { workspaceGlobs } from '../new-module/host.js';
 import { ROOT_TSCONFIG } from './legacy-decorators.js';
@@ -532,7 +533,7 @@ function ownEntries(plan: ManifestText): readonly { readonly field: string; read
  */
 async function targetPeers(
   names: ReadonlySet<string>,
-  locked: ReturnType<typeof lockedPackages>,
+  locked: readonly LockedPackage[],
   to: string,
   registry: RegistryPeers,
   declared: ReadonlySet<string>,
@@ -552,6 +553,36 @@ async function targetPeers(
   return answers.flatMap(({ name, peers }) => (peers === null ? [] : [{ name, peers }]));
 }
 
+/**
+ * Whether the tree at `dir` still has an install to do although its manifests and lockfile hold
+ * nothing old. pnpm leaves both the lockfile and `node_modules` alone when a fetch fails, so a
+ * run that dropped entries and then failed to install looks finished in the lockfile alone.
+ */
+function installOwed(dir: string, locked: readonly LockedPackage[], release: ReadonlySet<string>): boolean {
+  if (locked.some((entry) => !entry.settled)) return true;
+  const installed = installedPackages(dir, release);
+  return installed !== null && stalePeers(installed, installed, release).length > 0;
+}
+
+/** The release packages in `node_modules`, from the lockfile pnpm keeps of it. */
+function installedPackages(dir: string, release: ReadonlySet<string>): readonly LockedPackage[] | null {
+  const file = join(dir, 'node_modules', '.pnpm', 'lock.yaml');
+  return existsSync(file) ? lockedPackages(readText(file), release) : null;
+}
+
+/** What to do about an `overrides` or catalog entry that keeps a library too old. */
+function heldBack(pin: PnpmPin, need: { readonly range: string; readonly by: string }, again: string): string {
+  return (
+    `${pin.file} holds ${pin.name} at \`${pin.spec}\` under \`${pin.where}\`, and ${need.by} needs ` +
+    `\`${need.range}\`. Change that entry to \`${need.range}\`, then run \`${again}\`.`
+  );
+}
+
+/** The command that declares a range. Double quotes: `cmd.exe` keeps single ones and eats `^`. */
+function pkgSet(field: string, name: string, range: string): string {
+  return `pnpm pkg set "${field}.${name}=${range}"`;
+}
+
 /** A refusal for each range the instance declares that cannot give what the release needs. */
 function declaredTooLow(
   plans: readonly ManifestText[],
@@ -561,18 +592,31 @@ function declaredTooLow(
   again: string,
 ): readonly string[] {
   const asked = askedPeers(asks, release);
-  return plans
+  const pins = pnpmPins(rootDir);
+  const held = new Set<string>();
+  for (const pin of pins) {
+    const need = pin.always && !pin.where.startsWith('catalog') ? asked.get(pin.name) : undefined;
+    if (need !== undefined && !reaches(pin.spec, need.lowest)) held.add(heldBack(pin, need, again));
+  }
+  const ranges = plans
     .filter((plan) => dirname(plan.file) === rootDir || releaseNames(plan, release).length > 0)
     .flatMap((plan) =>
       ownEntries(plan).flatMap(({ field, name, spec }) => {
         const need = asked.get(name);
-        if (need === undefined || reaches(spec, need.lowest)) return [];
+        if (need === undefined) return [];
+        const catalog = catalogPin(pins, name, spec);
+        if (catalog !== null) {
+          if (!reaches(catalog.spec, need.lowest)) held.add(heldBack(catalog, need, again));
+          return [];
+        }
+        if (reaches(spec, need.lowest)) return [];
         return [
           `${plan.file} declares ${name} as \`${spec}\`, and ${need.by} needs \`${need.range}\`. In ` +
-            `${dirname(plan.file)} run \`pnpm pkg set '${field}.${name}=${need.range}'\`, then \`${again}\`.`,
+            `${dirname(plan.file)} run \`${pkgSet(field, name, need.range)}\`, then \`${again}\`.`,
         ];
       }),
     );
+  return [...held, ...ranges];
 }
 
 /** Run `endora upgrade`. Throws a refusal before anything is written. */
@@ -764,6 +808,7 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
   }
 
   const conflicts: string[] = [];
+  const owed = new Set<FilePlan['tree']>();
   for (const { tree, dir } of trees) {
     const at = files.findIndex((plan) => plan.file === join(dir, 'pnpm-lock.yaml'));
     const locked = at === -1 ? [] : lockedPackages(files[at]!.before, release);
@@ -779,14 +824,15 @@ export async function runUpgrade(options: UpgradeOptions = {}): Promise<UpgradeR
       : locked;
     conflicts.push(...declaredTooLow(files.filter((plan) => plan.tree === tree), asks, release, dir, 'pnpm run upgrade'));
     if (at === -1) continue;
+    if (installOwed(dir, locked, release)) owed.add(tree);
     const plan = files[at]!;
     const peers = stalePeers(locked, asks, release);
     const pruned = pruneLockfile(plan.before, release, to, peers);
     files[at] = { ...plan, after: pruned.text, dropped: pruned.dropped, peers };
   }
   if (conflicts.length > 0) throw refusal(conflicts);
-  const instanceMoves = moves('instance') || installed !== to;
-  const storefrontMoves = moves('storefront');
+  const instanceMoves = moves('instance') || installed !== to || owed.has('instance');
+  const storefrontMoves = moves('storefront') || owed.has('storefront');
 
   if (!instanceMoves && !storefrontMoves) {
     // The packages are where they should be; the wiring may not be. An instance upgraded
@@ -1008,7 +1054,7 @@ async function settlePeers(
   const before = readText(lockfile);
   const locked = lockedPackages(before, release);
   const stale = stalePeers(locked, locked, release);
-  if (stale.length === 0) return true;
+  if (stale.length === 0 && !installOwed(instanceDir, locked, release)) return true;
   const manifests = memberDirs(instanceDir).map((dir) => {
     const file = join(dir, 'package.json');
     return { file, after: readText(file) };
@@ -1016,11 +1062,12 @@ async function settlePeers(
   const conflicts = declaredTooLow(manifests, locked, release, instanceDir, again);
   if (conflicts.length > 0) return stop(conflicts);
   for (const peer of stale) say(`  ${peer.name} ${peer.version} → ${peer.wanted} — what ${peer.by} needs`);
+  if (stale.length === 0) say('  an earlier install did not go through, so it runs again');
   if (dry) {
     say('  It would then run: pnpm install');
     return true;
   }
-  writeFileSync(lockfile, pruneLockfile(before, release, null, stale).text, 'utf8');
+  if (stale.length > 0) writeFileSync(lockfile, pruneLockfile(before, release, null, stale).text, 'utf8');
   say('[install] pnpm install');
   const code = await run({
     id: 'install',
@@ -1032,16 +1079,27 @@ async function settlePeers(
   });
   if (code !== 0) return stop([`\`pnpm install\` failed (exit ${String(code)}). Run \`${again}\` again.`]);
   const after = lockedPackages(readText(lockfile), release);
-  return (
-    stalePeers(after, after, release).length === 0 ||
-    stop(
-      stalePeers(after, after, release).map(
-        (peer) =>
+  const installed = installedPackages(instanceDir, release) ?? after;
+  const old = [after, installed].flatMap((packages) => stalePeers(packages, packages, release));
+  if (old.length === 0) {
+    return installOwed(instanceDir, after, release)
+      ? stop([`\`pnpm install\` left ${lockfile} incomplete. Run \`${again}\` again.`])
+      : true;
+  }
+  const pins = pnpmPins(instanceDir);
+  return stop([
+    ...new Set(
+      old.flatMap((peer) => {
+        const need = { range: peer.wanted, by: peer.by };
+        const holding = pins.filter((pin) => pin.name === peer.name);
+        if (holding.length > 0) return holding.map((pin) => heldBack(pin, need, again));
+        return [
           `pnpm still installs ${peer.name} ${peer.version}, and ${peer.by} needs \`${peer.wanted}\`. In ${instanceDir} ` +
-          `run \`pnpm pkg set 'devDependencies.${peer.name}=${peer.wanted}'\`, then \`${again}\`.`,
-      ),
-    )
-  );
+            `run \`${pkgSet('dependencies', peer.name, peer.wanted)}\`, then \`${again}\`.`,
+        ];
+      }),
+    ),
+  ]);
 }
 
 /**
